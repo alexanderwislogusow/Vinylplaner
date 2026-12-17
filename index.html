@@ -147,6 +147,8 @@ body.plan-full-open #planWrap{flex:1 1 auto;min-height:0;width:100%;background:#
 .chip small{display:block;font-weight:400;color:var(--mut);font-size:12.5px;margin-top:2px}
 .chip.on{border-color:var(--sel);background:#fdf3e3}
 .chip.on small{color:var(--acc2)}
+.swingGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:8px}
+.swingGrid .chip{min-height:54px}
 label.f{display:block;font-size:13.5px;font-weight:600;color:var(--mut);margin-bottom:4px}
 .inp{width:100%;min-width:0;height:54px;border:2px solid var(--line);border-radius:12px;padding:0 12px;
   font-size:18px;font-weight:600;background:#fff;color:var(--ink)}
@@ -325,7 +327,12 @@ for(const pr of Object.values(DB.projects)){
   if(!pr.order)pr.order=newProject().order;
   if(!pr.checks)pr.checks={};
   for(const rm of pr.rooms){rm.openings=rm.openings||[];rm.obstacles=rm.obstacles||[];
-    if(!rm.poly||rm.poly.length<3)rm.poly=[[0,0],[480,0],[480,350],[0,350]]}
+    if(!rm.poly||rm.poly.length<3)rm.poly=[[0,0],[480,0],[480,350],[0,350]];
+    /* Tür-Aufschlag: alte Projekte bekommen Standard links / nach innen */
+    for(const o of rm.openings){
+      if(o.swingSide!=='left'&&o.swingSide!=='right')o.swingSide='left';
+      if(o.swingDir!=='in'&&o.swingDir!=='out')o.swingDir='in';
+    }}
 }
 let step=1, sel=null; // sel={kind:'opening'|'obstacle',id}
 let drawMode=false, drawPts=[], panMode=false;
@@ -418,6 +425,104 @@ function openingGeom(room,o){
   const extra=(depth>0&&(OPEN_TYPES[o.type].floor||o.reveal))?
     [p0,p1,[p1[0]+nx*depth,p1[1]+ny*depth],[p0[0]+nx*depth,p0[1]+ny*depth]]:null;
   return{a,b,L,dx,dy,nx,ny,p0,p1,extra,center:[(p0[0]+p1[0])/2,(p0[1]+p1[1])/2]};
+}
+/* ---------- Tür-Aufschlagrichtung ----------
+   Anschlag links/rechts = von innen auf die Tür geschaut.
+   Öffnet nach innen (in den Raum) oder nach außen. Standard für
+   alte Projekte ohne Einstellung: links, nach innen. */
+const isDoorType=t=>t==='door'||t==='double'||t==='balcony';
+function doorSwing(o){
+  return{side:o&&o.swingSide==='right'?'right':'left',
+         dir:o&&o.swingDir==='out'?'out':'in'};
+}
+function doorSwingLabel(o){
+  const s=doorSwing(o),dir=s.dir==='in'?'innen':'außen';
+  return o.type==='double'?`beide Flügel · ${dir}`:`Anschlag ${s.side==='left'?'links':'rechts'} · ${dir}`;
+}
+/* Blätter einer Tür: Scharnierpunkt, geschlossene Richtung, offene
+   Richtung (90°), Blattbreite – alles in Welt-cm. Doppeltür hat
+   zwei Flügel mit Scharnieren an beiden Enden. */
+function doorSwingGeom(room,o){
+  const og=openingGeom(room,o),s=doorSwing(o);
+  const openDir=s.dir==='in'?[-og.nx,-og.ny]:[og.nx,og.ny];
+  const wallDir=[og.dx,og.dy];
+  if(o.type==='double'){
+    return{...s,og,leaves:[
+      {hinge:og.p0,closedDir:wallDir,openDir,leafW:o.width/2},
+      {hinge:og.p1,closedDir:[-wallDir[0],-wallDir[1]],openDir,leafW:o.width/2}]};
+  }
+  /* Links von innen: Richtung, in die die linke Hand zeigt, wenn man
+     von innen nach außen schaut. Das Ende mit der größeren Projektion
+     darauf ist das linke Ende der Öffnung – unabhängig davon, in
+     welcher Richtung die Wand im Polygon läuft. */
+  const leftDir=[og.ny,-og.nx];
+  const p0Left=(og.p0[0]*leftDir[0]+og.p0[1]*leftDir[1])>=
+               (og.p1[0]*leftDir[0]+og.p1[1]*leftDir[1]);
+  const hingeLeft=p0Left?og.p0:og.p1,hingeRight=p0Left?og.p1:og.p0;
+  const hinge=s.side==='left'?hingeLeft:hingeRight;
+  const other=s.side==='left'?hingeRight:hingeLeft;
+  const L=dist(hinge,other)||1;
+  const closedDir=[(other[0]-hinge[0])/L,(other[1]-hinge[1])/L];
+  return{...s,og,leaves:[{hinge,closedDir,openDir,leafW:o.width}]};
+}
+/* Aufschlagbereich (Viertelsektor) eines Blatts als Polygon */
+function swingSector(leaf){
+  const pts=[leaf.hinge];
+  const a0=Math.atan2(leaf.closedDir[1],leaf.closedDir[0]);
+  const cross=leaf.closedDir[0]*leaf.openDir[1]-leaf.closedDir[1]*leaf.openDir[0];
+  const sweep=(cross>=0?1:-1)*Math.PI/2;
+  for(let i=0;i<=12;i++){const a=a0+sweep*i/12;
+    pts.push([leaf.hinge[0]+Math.cos(a)*leaf.leafW,
+              leaf.hinge[1]+Math.sin(a)*leaf.leafW]);}
+  return pts;
+}
+function segIntersect(a,b,c,d){
+  const r=[b[0]-a[0],b[1]-a[1]],s=[d[0]-c[0],d[1]-c[1]];
+  const den=r[0]*s[1]-r[1]*s[0];if(Math.abs(den)<1e-9)return false;
+  const t=((c[0]-a[0])*s[1]-(c[1]-a[1])*s[0])/den;
+  const u=((c[0]-a[0])*r[1]-(c[1]-a[1])*r[0])/den;
+  return t>0.001&&t<0.999&&u>0.001&&u<0.999;
+}
+function polysIntersect(p,q){
+  if(p.some(pt=>pointInPoly(pt,q))||q.some(pt=>pointInPoly(pt,p)))return true;
+  for(let i=0;i<p.length;i++)for(let j=0;j<q.length;j++)
+    if(segIntersect(p[i],p[(i+1)%p.length],q[j],q[(j+1)%q.length]))return true;
+  return false;
+}
+/* Warnung, wenn das Blatt beim Öffnen etwas trifft. Nur nach innen
+   prüfbar – Hindernisse stehen im Raum. Kein Raten zur Bodenhöhe. */
+function doorSwingWarning(room,o){
+  if(!isDoorType(o.type))return null;
+  const g=doorSwingGeom(room,o);
+  if(g.dir!=='in')return null;
+  const label=OPEN_TYPES[o.type].label.replace(/^\S+\s+/,'');
+  for(const leaf of g.leaves){
+    const sector=swingSector(leaf);
+    for(const ob of room.obstacles){
+      if(polysIntersect(sector,obstaclePoly(ob))){
+        const obLabel=OBS_TYPES[ob.type].label.replace(/^\S+\s+/,'');
+        return`${label}: Aufschlagbereich trifft ${obLabel} – Tür schlägt dagegen. Anschlag/Richtung ändern oder Bereich frei halten.`;
+      }
+    }
+    /* Blatt stößt an eine andere Wand / Ecke (Sektor verlässt den Raum) */
+    const n=room.poly.length;
+    for(const pt of sector.slice(1)){
+      if(pointInPoly(pt,room.poly))continue;
+      let dMin=1e9;
+      for(let i=0;i<n;i++)
+        dMin=Math.min(dMin,distSeg(pt,room.poly[i],room.poly[(i+1)%n]).d);
+      if(dMin>1.5)
+        return`${label}: Türblatt stößt beim Öffnen an eine Wand/Ecke – Anschlag oder Position prüfen.`;
+    }
+  }
+  return null;
+}
+function doorSwingHint(room,o){
+  const w=doorSwingWarning(room,o);
+  if(w)return'⚠️ '+w;
+  return doorSwing(o).dir==='in'
+    ?'Blatt schwenkt über den neuen Boden – Türunterkante und Bodenaufbau (Vinyl + Unterlage) prüfen.'
+    :'Blatt schwenkt nach außen – Aufschlagbereich im Raum bleibt frei.';
 }
 function obstaclePoly(ob){
   if(ob.round){const p=[];for(let i=0;i<36;i++){const t=i/36*Math.PI*2;
@@ -615,6 +720,10 @@ function computeAll(){
     const lay=layoutRoom(room,pool);
     perRoom[room.id]=lay;area+=lay.area;planks+=lay.newPlanks;pieces+=lay.laidPieces;
     lay.warnings.forEach(w=>warnings.push({...w,room:room.name}));
+    for(const o of room.openings){
+      const w=doorSwingWarning(room,o);
+      if(w)warnings.push({text:w,room:room.name});
+    }
   }
   const o=P().order,f=P().floor;
   const areaM2=area/10000;
@@ -669,9 +778,18 @@ const s2w=p=>[(p[0]-view.tx)/view.scale,(p[1]-view.ty)/view.scale];
 function fitView(){
   const wrap=$('#canvasWrap').getBoundingClientRect();
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
-  for(const room of P().rooms)for(const q of room.poly){
-    x0=Math.min(x0,q[0]+room.ox);y0=Math.min(y0,q[1]+room.oy);
-    x1=Math.max(x1,q[0]+room.ox);y1=Math.max(y1,q[1]+room.oy);}
+  for(const room of P().rooms){
+    for(const q of room.poly){
+      x0=Math.min(x0,q[0]+room.ox);y0=Math.min(y0,q[1]+room.oy);
+      x1=Math.max(x1,q[0]+room.ox);y1=Math.max(y1,q[1]+room.oy);}
+    /* Aufschlagbereich der Türen mit einpassen, sonst wird ein nach
+       außen öffnendes Blatt am Planrand abgeschnitten */
+    for(const o of room.openings)if(isDoorType(o.type))
+      for(const leaf of doorSwingGeom(room,o).leaves)
+        for(const q of swingSector(leaf)){
+          x0=Math.min(x0,q[0]+room.ox);y0=Math.min(y0,q[1]+room.oy);
+          x1=Math.max(x1,q[0]+room.ox);y1=Math.max(y1,q[1]+room.oy);}
+  }
   const pad=34,w=Math.max(50,x1-x0),h=Math.max(50,y1-y0);
   view.scale=Math.min((wrap.width-pad*2)/w,(wrap.height-pad*2)/h);
   view.tx=(wrap.width-w*view.scale)/2-x0*view.scale;
@@ -752,6 +870,28 @@ function drawPlan(calc){
     /* Wände */
     pathPoly(room.poly,room.ox,room.oy);
     ctx.strokeStyle=active?'#4a3220':'#9a8468';ctx.lineWidth=active?5:3;ctx.stroke();
+    /* Raumname + Maße: aktiv zuerst, lange Namen kürzen, Kollisionen auslassen */
+    const bb=bbox(room.poly);
+    const nc=w2s([(bb.x0+bb.x1)/2+room.ox,bb.y0+room.oy]);
+    let label=active?`${room.name} · ${fmt((bb.x1-bb.x0)/100)} × ${fmt((bb.y1-bb.y0)/100)} m`:room.name;
+    ctx.font='700 13px system-ui';
+    const maxLabelW=Math.min(wrap.width-16,Math.max(92,(bb.x1-bb.x0)*view.scale));
+    if(active&&ctx.measureText(label).width+18>maxLabelW)label=room.name;
+    while(label.length>4&&ctx.measureText(label).width+18>maxLabelW)
+      label=label.slice(0,-2).trim()+'…';
+    const tw=ctx.measureText(label).width;
+    const lx=clamp(nc[0]-tw/2-9,4,Math.max(4,wrap.width-tw-22));
+    const ly=clamp(nc[1]-30,4,Math.max(4,wrap.height-28));
+    const rect={x:lx,y:ly,w:tw+18,h:24};
+    const collides=drawPlan._labels.some(r=>rect.x<r.x+r.w+4&&rect.x+rect.w+4>r.x&&
+      rect.y<r.y+r.h+4&&rect.y+rect.h+4>r.y);
+    if(active||!collides){
+      drawPlan._labels.push(rect);
+      ctx.fillStyle='rgba(255,253,248,.94)';
+      ctx.beginPath();ctx.roundRect(rect.x,rect.y,rect.w,rect.h,8);ctx.fill();
+      ctx.strokeStyle='#e2d5bf';ctx.lineWidth=1;ctx.stroke();
+      ctx.fillStyle='#4a3220';ctx.textAlign='center';ctx.fillText(label,rect.x+rect.w/2,rect.y+16);
+    }
     /* Öffnungen */
     for(const o of room.openings){
       const og=openingGeom(room,o),t=OPEN_TYPES[o.type];
@@ -766,22 +906,35 @@ function drawPlan(calc){
         ctx.lineWidth=1.6;ctx.beginPath();
         ctx.moveTo(p0[0]+off[0],p0[1]+off[1]);ctx.lineTo(p1[0]+off[0],p1[1]+off[1]);ctx.stroke();
       }
-      if(o.type==='door'||o.type==='double'||o.type==='balcony'){
-        /* Türblatt + Schwenkbogen nach innen */
-        const inw=[-og.nx,-og.ny],r=o.width*view.scale*(o.type==='double'?0.5:1);
-        ctx.strokeStyle='rgba(23,99,90,.8)';ctx.lineWidth=2;
-        ctx.beginPath();ctx.moveTo(p0[0],p0[1]);
-        ctx.lineTo(p0[0]+inw[0]*r,p0[1]+inw[1]*r);ctx.stroke();
-        const wallDir=[(p1[0]-p0[0])/(o.width*view.scale||1),(p1[1]-p0[1])/(o.width*view.scale||1)];
-        const cross=inw[0]*wallDir[1]-inw[1]*wallDir[0];
-        ctx.beginPath();ctx.arc(p0[0],p0[1],r,
-          Math.atan2(inw[1],inw[0]),Math.atan2(wallDir[1],wallDir[0]),
-          cross<0);ctx.stroke();
+      if(isDoorType(o.type)){
+        /* Türblatt + Aufschlagbogen wie im Grundriss, Richtung aus
+           Anschlag links/rechts und innen/außen (Doppeltür: 2 Flügel) */
+        const g=doorSwingGeom(room,o);
+        for(const leaf of g.leaves){
+          const h=w2s([leaf.hinge[0]+room.ox,leaf.hinge[1]+room.oy]);
+          const r=leaf.leafW*view.scale;
+          const aClosed=Math.atan2(leaf.closedDir[1],leaf.closedDir[0]);
+          const aOpen=Math.atan2(leaf.openDir[1],leaf.openDir[0]);
+          const cross=leaf.closedDir[0]*leaf.openDir[1]-
+                      leaf.closedDir[1]*leaf.openDir[0];
+          /* Aufschlagbereich leicht einfärben */
+          ctx.fillStyle=isSel?'rgba(179,38,30,.10)':'rgba(23,99,90,.10)';
+          ctx.beginPath();ctx.moveTo(h[0],h[1]);
+          ctx.arc(h[0],h[1],r,aClosed,aOpen,cross<0);ctx.closePath();ctx.fill();
+          /* Bogen + offenes Blatt + Scharnierpunkt */
+          ctx.strokeStyle=isSel?'rgba(179,38,30,.9)':'rgba(23,99,90,.85)';
+          ctx.lineWidth=2;
+          ctx.beginPath();ctx.arc(h[0],h[1],r,aClosed,aOpen,cross<0);ctx.stroke();
+          ctx.beginPath();ctx.moveTo(h[0],h[1]);
+          ctx.lineTo(h[0]+leaf.openDir[0]*r,h[1]+leaf.openDir[1]*r);ctx.stroke();
+          ctx.fillStyle=isSel?'#b3261e':'#17635a';
+          ctx.beginPath();ctx.arc(h[0],h[1],3.5,0,7);ctx.fill();
+        }
       }
       if(og.extra){pathPoly(og.extra,room.ox,room.oy);
         ctx.strokeStyle='#17635a';ctx.lineWidth=2.5;ctx.stroke()}
       if(isSel){ctx.fillStyle='#b3261e';
-        [p0,p1].forEach(p=>{ctx.beginPath();ctx.arc(p[0],p[1],7,0,7);ctx.fill()})}
+        [p0,p1].forEach(p=>{ctx.beginPath();ctx.arc(p[0],p[1],5,0,7);ctx.fill()})}
     }
     /* Hindernisse */
     for(const ob of room.obstacles){
@@ -814,28 +967,6 @@ function drawPlan(calc){
         ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.setLineDash([]);
         ctx.fillStyle='#b3261e';ctx.font='700 12px system-ui';ctx.textAlign='left';
         ctx.fillText('Startlinie',a[0]+5,a[1]-6);}
-    }
-    /* Raumname + Maße: aktiv zuerst, lange Namen kürzen, Kollisionen auslassen */
-    const bb=bbox(room.poly);
-    const nc=w2s([(bb.x0+bb.x1)/2+room.ox,bb.y0+room.oy]);
-    let label=active?`${room.name} · ${fmt((bb.x1-bb.x0)/100)} × ${fmt((bb.y1-bb.y0)/100)} m`:room.name;
-    ctx.font='700 13px system-ui';
-    const maxLabelW=Math.min(wrap.width-16,Math.max(92,(bb.x1-bb.x0)*view.scale));
-    if(active&&ctx.measureText(label).width+18>maxLabelW)label=room.name;
-    while(label.length>4&&ctx.measureText(label).width+18>maxLabelW)
-      label=label.slice(0,-2).trim()+'…';
-    const tw=ctx.measureText(label).width;
-    const lx=clamp(nc[0]-tw/2-9,4,Math.max(4,wrap.width-tw-22));
-    const ly=clamp(nc[1]-30,4,Math.max(4,wrap.height-28));
-    const rect={x:lx,y:ly,w:tw+18,h:24};
-    const collides=drawPlan._labels.some(r=>rect.x<r.x+r.w+4&&rect.x+rect.w+4>r.x&&
-      rect.y<r.y+r.h+4&&rect.y+rect.h+4>r.y);
-    if(active||!collides){
-      drawPlan._labels.push(rect);
-      ctx.fillStyle='rgba(255,253,248,.94)';
-      ctx.beginPath();ctx.roundRect(rect.x,rect.y,rect.w,rect.h,8);ctx.fill();
-      ctx.strokeStyle='#e2d5bf';ctx.lineWidth=1;ctx.stroke();
-      ctx.fillStyle='#4a3220';ctx.textAlign='center';ctx.fillText(label,rect.x+rect.w/2,rect.y+16);
     }
     /* Ecken-Griffe in Schritt 1 */
     if(active&&step===1&&!drawMode){
@@ -1137,7 +1268,8 @@ function addOpening(type,wall,atCm){
   pushUndo();const room=R(),t=OPEN_TYPES[type];
   const wallLen=dist(room.poly[wall],room.poly[(wall+1)%room.poly.length]);
   const o={id:uid(),type,wall,width:Math.min(t.w,Math.max(30,wallLen-10)),
-    offset:0,depth:t.depth||0,profile:!!t.profile,reveal:false};
+    offset:0,depth:t.depth||0,profile:!!t.profile,reveal:false,
+    swingSide:'left',swingDir:'in'};
   o.offset=clamp(Math.round(atCm-o.width/2),0,Math.max(0,wallLen-o.width));
   room.openings.push(o);sel={kind:'opening',id:o.id};
   panelScrollTo='selEditor';save();refresh();toast(t.label+' eingesetzt');
@@ -1303,7 +1435,7 @@ function renderPanel(calc){
       ${room.openings.length||room.obstacles.length?'':'<p class="note">Noch nichts eingetragen. Tipp in den Plan!</p>'}
       ${room.openings.map(o=>`<div class="row" style="margin-bottom:8px">
         <button class="btn" style="flex:1;text-align:left" data-selopen="${o.id}">
-          ${OPEN_TYPES[o.type].label} · ${Math.round(o.width)} cm</button>
+          ${OPEN_TYPES[o.type].label} · ${Math.round(o.width)} cm${isDoorType(o.type)?' · '+doorSwingLabel(o):''}</button>
         <button class="btn danger" data-delopen="${o.id}">🗑</button></div>`).join('')}
       ${room.obstacles.map(ob=>`<div class="row" style="margin-bottom:8px">
         <button class="btn" style="flex:1;text-align:left" data-selobs="${ob.id}">
@@ -1369,13 +1501,32 @@ function selEditor(){
   const room=R();if(!sel)return'';
   if(sel.kind==='opening'){
     const o=room.openings.find(x=>x.id===sel.id);if(!o)return'';
-    const og=openingGeom(room,o);
+    const og=openingGeom(room,o),sw=doorSwing(o);
     return `<div class="card" id="selEditor"><h3>${OPEN_TYPES[o.type].label} bearbeiten</h3>
       <div class="grid2">
         ${numField('Breite (cm)',Math.round(o.width),'openW')}
         ${numField('Abstand ab Wandecke (cm)',Math.round(o.offset),'openOff')}
         ${(o.type.startsWith('niche')||o.reveal)?numField('Tiefe (cm)',Math.round(o.depth||0),'openDepth'):''}
       </div>
+      ${isDoorType(o.type)?`
+      <div style="margin:6px 0 2px">
+        <label class="f">Aufschlagrichtung</label>
+        ${o.type==='double'
+          ?'<p class="note" style="margin:0 0 8px">Doppeltür: beide Flügel, Scharniere an beiden Seiten.</p>'
+          :`<div class="swingGrid" role="group" aria-label="Anschlag">
+            <button class="chip ${sw.side==='left'?'on':''}" data-swing="side:left"
+              aria-pressed="${sw.side==='left'}">◀ Links<small>Anschlag links</small></button>
+            <button class="chip ${sw.side==='right'?'on':''}" data-swing="side:right"
+              aria-pressed="${sw.side==='right'}">Rechts ▶<small>Anschlag rechts</small></button>
+          </div>`}
+        <div class="swingGrid" role="group" aria-label="Öffnungsrichtung">
+          <button class="chip ${sw.dir==='in'?'on':''}" data-swing="dir:in"
+            aria-pressed="${sw.dir==='in'}">↩ Nach innen<small>in den Raum</small></button>
+          <button class="chip ${sw.dir==='out'?'on':''}" data-swing="dir:out"
+            aria-pressed="${sw.dir==='out'}">Nach außen ↪<small>aus dem Raum</small></button>
+        </div>
+        <p class="note" id="swingHint">${doorSwingHint(room,o)}</p>
+      </div>`:''}
       <label class="switch"><input type="checkbox" data-chk="openProfile" ${o.profile?'checked':''}>
         Übergangsprofil hier (aus = fließender Übergang)</label>
       ${o.type==='door'||o.type==='double'||o.type==='balcony'||o.type==='passage'?
@@ -1444,6 +1595,23 @@ function bindPanel(calc){
     pushUndo();R().name=inp.value.trim()||R().name;save();refresh();});
   panel.querySelectorAll('[data-chk]').forEach(c=>c.onchange=()=>{
     pushUndo();applyChk(c.dataset.chk,c.checked);save();refresh();});
+  /* Tür-Aufschlag umschalten: billiger Toggle wie Schloss/Vollbild –
+     keine Neuberechnung, kein Panel-Neuaufbau, nur Plan neu zeichnen. */
+  panel.querySelectorAll('[data-swing]').forEach(b=>b.onclick=()=>{
+    const[k,v]=b.dataset.swing.split(':');
+    const op=R().openings.find(x=>sel&&x.id===sel.id);if(!op)return;
+    if(doorSwing(op)[k]===v)return;
+    pushUndo();
+    if(k==='side')op.swingSide=v;else op.swingDir=v;
+    const cur=doorSwing(op);
+    panel.querySelectorAll('[data-swing]').forEach(x=>{
+      const[kk,vv]=x.dataset.swing.split(':');
+      const on=cur[kk]===vv;
+      x.classList.toggle('on',on);x.setAttribute('aria-pressed',on);});
+    const hint=$('#swingHint');if(hint)hint.textContent=doorSwingHint(R(),op);
+    const lb=panel.querySelector(`[data-selopen="${op.id}"]`);
+    if(lb)lb.textContent=`${OPEN_TYPES[op.type].label} · ${Math.round(op.width)} cm · ${doorSwingLabel(op)}`;
+    saveSoon();drawPlan(lastCalc);});
   panel.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>applyAct(b.dataset.act));
 }
 function applyNum(act,v){
@@ -1564,6 +1732,9 @@ function orderText(calc){
   lines.push('Räume: '+P().rooms.map(r=>{const b=bbox(r.poly);
     return `${r.name} ${fmt((b.x1-bb0(b))/100)}×${fmt((b.y1-b.y0)/100)} m`}).join(', '));
   function bb0(b){return b.x0}
+  for(const r of P().rooms)for(const o of r.openings)
+    if(isDoorType(o.type))
+      lines.push(`${r.name}: ${OPEN_TYPES[o.type].label.replace(/^\S+\s+/,'')} ${Math.round(o.width)} cm, ${doorSwingLabel(o)}`);
   return lines.join('\n');
 }
 function printSheet(){
@@ -1584,6 +1755,8 @@ function printSheet(){
       ${o.underlay?`<tr><td>Unterlage / Trittschall</td><td>${fmt(calc.underlayM2)} m²</td></tr>`:''}
       ${P().rooms.map(r=>{const b=bbox(r.poly);
         return `<tr><td>${r.name}</td><td>${fmt((b.x1-b.x0)/100)} × ${fmt((b.y1-b.y0)/100)} m</td></tr>`}).join('')}
+      ${P().rooms.flatMap(r=>r.openings.filter(o=>isDoorType(o.type)).map(o=>
+        `<tr><td>${r.name}: ${OPEN_TYPES[o.type].label.replace(/^\S+\s+/,'')} ${Math.round(o.width)} cm</td><td>${doorSwingLabel(o)}</td></tr>`)).join('')}
     </table>
     <p>Plan maßstabsgetreu zueinander; Maße stehen an den Räumen. Stückzahl bei Hindernissen/schrägen Wänden als Näherung prüfen.</p>`;
   window.print();
@@ -1681,6 +1854,8 @@ try{
 /* Test-Haken */
 window.__VP={get DB(){return DB},set DB(v){DB=v},computeAll,layoutRoom,bestLayout,
   roomArea,roomPerimeter,newProject,newRoom,refresh,fitView,showChooser,closeChooser,
+  doorSwing,doorSwingGeom,doorSwingWarning,doorSwingLabel,openingGeom,drawPlan,
+  get lastCalc(){return lastCalc},
   get step(){return step},get chooserOpen(){return!!chooserState},
   get planFullscreen(){return planFullscreen},get view(){return view},
   setStep(s){step=s;chooserState=null;panelScrollTo=0;refresh()}};
