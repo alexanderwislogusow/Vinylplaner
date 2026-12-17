@@ -1,0 +1,1689 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7a4a21">
+<title>Vinyl-Verlegeplaner</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script>
+/* Start-Absicherung: In Webviews (WhatsApp/Muse-Vorschau, lokale Datei)
+   kann 100dvh 0 liefern oder eine API fehlen. Dann darf es nie eine
+   leere beige Seite geben: Höhe messen, Fehler sichtbar zeigen. */
+(function(){
+  function setH(){try{var h=window.innerHeight||document.documentElement.clientHeight;
+    if(h>0)document.documentElement.style.setProperty('--appH',h+'px');}catch(e){}}
+  setH();window.addEventListener('resize',setH);
+  window.addEventListener('orientationchange',function(){setTimeout(setH,60);setTimeout(setH,350)});
+  window.__vpShowError=function(msg){
+    try{
+      var d=document.getElementById('bootError');
+      if(!d){d=document.createElement('div');d.id='bootError';
+        d.style.cssText='position:fixed;left:12px;right:12px;top:12px;z-index:999;'+
+        'background:#fff8ec;border:2px solid #b3261e;border-radius:14px;padding:14px;'+
+        'font:600 15px system-ui,sans-serif;color:#2b2118;box-shadow:0 8px 30px rgba(0,0,0,.25)';
+        (document.body||document.documentElement).appendChild(d);}
+      d.innerHTML='<b>Die App konnte hier nicht starten.</b><br>'+
+        'Bitte die Datei in Chrome öffnen (Menü ⋮ → „In Chrome öffnen“ bzw. '+
+        '„Mit anderer App öffnen“).<br><small style="color:#7a6a58">'+
+        String(msg||'').replace(/[<>&]/g,'')+'</small>';
+    }catch(e){}
+  };
+  window.addEventListener('error',function(e){
+    if(window.__vpStarted)return; /* nach Start: App läuft, kein Alarm */
+    window.__vpShowError(e.message||'Unbekannter Fehler');
+  });
+  window.__vpWatchdog=setTimeout(function(){
+    if(!window.__vpStarted)
+      window.__vpShowError('Start dauert zu lange – vermutlich blockiert diese Ansicht die App.');
+  },3500);
+})();
+</script>
+<style>
+:root{
+  --bg:#f4ede1; --card:#fffdf8; --ink:#2b2118; --mut:#7a6a58; --line:#e2d5bf;
+  --acc:#b45f22; --acc2:#7a4a21; --teal:#17635a; --red:#b3261e; --green:#2e7d32;
+  --chip:#efe4d0; --sel:#b45f22; --shadow:0 2px 10px rgba(60,40,15,.14);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px}
+button{font:inherit;cursor:pointer}
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh;height:var(--appH,100dvh)}
+/* Kopf */
+header{display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--card);
+  border-bottom:1px solid var(--line);z-index:5;flex:0 0 auto}
+header .logo{font-size:22px;flex:0 0 auto}
+#projName{flex:1;min-width:0;font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;background:none;border:none;text-align:left;padding:10px 4px;color:var(--ink)}
+.hbtn{min-width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--chip);
+  font-size:19px;display:flex;align-items:center;justify-content:center;padding:0 9px;flex:0 0 auto}
+.hbtn:disabled{opacity:.35}
+.hbtn small{font-size:11px;margin-left:4px}
+/* Schritte */
+#steps{display:flex;gap:5px;padding:6px 8px;background:var(--card);border-bottom:1px solid var(--line);z-index:5;flex:0 0 auto}
+#steps button{flex:1;min-width:0;height:54px;display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap;border-radius:14px;border:2px solid var(--line);background:#fff;
+  font-weight:700;font-size:clamp(12.5px,3.5vw,14.5px);color:var(--mut);padding:4px 2px;line-height:1.15;overflow-wrap:anywhere}
+#steps button .n{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--chip);
+  align-items:center;justify-content:center;flex:0 0 auto;font-size:13px;color:var(--ink);vertical-align:-6px}
+#steps button.on{border-color:var(--acc);color:var(--ink);background:#fdf3e3}
+#steps button.on .n{background:var(--acc);color:#fff}
+#steps button.done .n{background:var(--green);color:#fff}
+/* Hauptbereich: Plan, Status, Hinweis und Werkzeuge haben eigene Zeilen.
+   Nichts liegt mehr über dem Plan oder über dem Menü. */
+#main{flex:1;display:flex;flex-direction:column;min-height:0}
+#planWrap{position:relative;flex:0 0 49%;min-height:292px;display:flex;flex-direction:column;background:#f8f2e4;overflow:hidden}
+#statusBar{flex:0 0 52px;height:52px;display:flex;align-items:center;gap:10px;padding:5px 10px;
+  background:var(--card);border-bottom:1px solid var(--line)}
+#sumBar{flex:0 1 auto;min-width:0;font-size:14.5px;font-weight:700;line-height:1.25}
+#sumBar b{color:var(--acc2)}
+#hint{flex:1;min-width:0;text-align:right;color:var(--mut);font-size:13px;line-height:1.3;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#hint.toastMsg{color:#fff;background:#2b2118;border-radius:9px;padding:6px 8px;font-weight:650;font-size:12.5px;line-height:1.2}
+#canvasWrap{position:relative;flex:1;min-height:0;overflow:hidden;background:
+  repeating-linear-gradient(0deg,#efe6d4 0 1px,transparent 1px 28px),
+  repeating-linear-gradient(90deg,#efe6d4 0 1px,transparent 1px 28px),#f8f2e4}
+#plan{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#planTools{flex:0 0 auto;display:flex;gap:5px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+  background:var(--card);border-top:1px solid var(--line)}
+#planTools button{flex:1;min-width:0;min-height:52px;border-radius:12px;border:1px solid var(--line);
+  background:#fff;font-size:20px;line-height:1;padding:3px 1px;color:var(--ink)}
+#planTools button small{display:block;font-size:10.5px;font-weight:700;margin-top:3px;white-space:nowrap}
+#planTools button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+#planTools button.locked{background:var(--teal);border-color:var(--teal);color:#fff}
+/* Auswahl: normal im Panel (kein Overlay), nur im Vollbild als Blatt im Plan */
+#chooser{display:none}
+#chooser .chooserCancel{position:sticky;bottom:0}
+body.plan-full-open #chooser.open{display:block;position:absolute;left:8px;right:8px;bottom:8px;z-index:20;
+  max-height:calc(100% - 16px);overflow-y:auto;background:var(--card);border:2px solid var(--acc);
+  border-radius:16px;padding:0 12px 12px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.chooserCard{border:2px solid var(--acc)!important}
+.chooserHead{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;
+  background:var(--card);padding:12px 0 10px}
+.chooserHead h3{flex:1;min-width:0;margin:0!important;font-size:16px}
+.chooserHead .x{flex:0 0 48px;width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:20px}
+.chooserGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+.chooserGrid button{min-height:50px;border-radius:12px;border:1px solid var(--line);background:var(--chip);
+  font-weight:650;font-size:14.5px;padding:6px;overflow-wrap:anywhere}
+.chooserCancel{width:100%;margin-top:9px;background:#fff;box-shadow:0 -6px 14px rgba(255,253,248,.92)}
+/* Vollbild, so simpel wie möglich: Eine Klasse am body blendet alles
+   außer Plan + Werkzeugleiste aus. Kein position:fixed (kann in
+   Webviews an Vorfahren/overflow scheitern), keine Fullscreen-API
+   (gibt es in der Webinhalt-Ansicht nicht bzw. sie antwortet nie).
+   Der Plan nimmt einfach den ganzen Platz der App ein. Die Kopfzeile
+   der umgebenden Ansicht (z. B. „Webinhalt“) kann eine Webseite
+   grundsätzlich nicht ausblenden. */
+body.plan-full-open{overflow:hidden}
+body.plan-full-open header,body.plan-full-open #steps,
+body.plan-full-open #panel,body.plan-full-open #nextBar{display:none!important}
+body.plan-full-open #planWrap{flex:1 1 auto;min-height:0;width:100%;background:#f8f2e4}
+/* Diagnose-Zeile (langer Druck aufs Vollbild-Symbol) */
+#diagBar{display:none;flex:0 0 auto;background:#2b2118;color:#ffe9c4;
+  font:600 12px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:7px 10px;
+  white-space:pre-wrap;word-break:break-word}
+#diagBar.open{display:block}
+/* Panel */
+#panel{flex:1;min-height:0;overflow-y:auto;padding:12px 12px 18px;background:var(--bg);-webkit-overflow-scrolling:touch}
+#panel h2{font-size:19px;margin:2px 0 4px}
+#panel .sub{color:var(--mut);font-size:14.5px;margin:0 0 12px;line-height:1.4}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:var(--shadow)}
+.card h3{margin:0 0 10px;font-size:16px;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{min-width:0}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.gridTpl{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.btn{min-height:52px;border-radius:13px;border:1px solid var(--line);background:#fff;font-weight:600;
+  font-size:15.5px;padding:8px 14px;color:var(--ink);overflow-wrap:anywhere}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.btn.big{width:100%;font-size:17px;min-height:58px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.teal{background:var(--teal);border-color:var(--teal);color:#fff}
+.btn.danger{color:var(--red);border-color:#e5b4b0}
+.chip{min-height:52px;border-radius:13px;border:2px solid var(--line);background:#fff;font-weight:600;
+  font-size:15px;padding:8px 10px;color:var(--ink);line-height:1.2;min-width:0;overflow-wrap:anywhere}
+.chip small{display:block;font-weight:400;color:var(--mut);font-size:12.5px;margin-top:2px}
+.chip.on{border-color:var(--sel);background:#fdf3e3}
+.chip.on small{color:var(--acc2)}
+label.f{display:block;font-size:13.5px;font-weight:600;color:var(--mut);margin-bottom:4px}
+.inp{width:100%;min-width:0;height:54px;border:2px solid var(--line);border-radius:12px;padding:0 12px;
+  font-size:18px;font-weight:600;background:#fff;color:var(--ink)}
+.inp:focus{outline:none;border-color:var(--acc)}
+select.inp{font-size:16px}
+.switch{display:flex;align-items:center;gap:10px;min-height:52px;font-weight:600;font-size:15.5px;cursor:pointer}
+.switch input{width:28px;height:28px;accent-color:var(--acc);flex:0 0 auto}
+details{margin-top:4px}
+details summary{min-height:52px;display:flex;align-items:center;font-weight:700;cursor:pointer;font-size:15.5px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:15.5px}
+.kv:last-child{border-bottom:none}
+.kv span{min-width:0;overflow-wrap:anywhere}
+.kv b{text-align:right;flex:0 0 auto}
+.kv.total{font-size:18px;font-weight:800}
+.warn{background:#fdecea;border:1.5px solid #e5b4b0;border-radius:13px;padding:11px 13px;margin-bottom:9px;
+  font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.warn button{margin-top:8px;max-width:100%}
+.ok{background:#e7f4e8;border:1.5px solid #a9d3ac;border-radius:13px;padding:11px 13px;margin-bottom:9px;font-size:15px}
+.note{color:var(--mut);font-size:13.5px;line-height:1.45}
+.roomChips{display:flex;flex-wrap:wrap;gap:8px;padding:2px 2px 6px;margin-bottom:10px}
+.roomChips button{flex:0 1 auto;max-width:100%;min-height:50px;border-radius:999px;border:2px solid var(--line);
+  background:#fff;padding:6px 16px;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.roomChips button.on{border-color:var(--acc);background:#fdf3e3}
+.roomChips button.add{background:var(--chip)}
+.cutRow{border-bottom:1px dashed var(--line);padding:9px 0;
+  /* Lange Zuschnittlisten: Nicht Sichtbares nicht layouten/zeichnen –
+     sonst blockiert jeder Größenwechsel (Vollbild) die App. */
+  content-visibility:auto;contain-intrinsic-size:auto 92px}
+.cutRow .rh{font-weight:700;font-size:15px;margin-bottom:6px}
+.cutPieces{display:flex;flex-wrap:wrap;gap:6px}
+.piece{display:inline-flex;align-items:center;gap:6px;min-height:46px;max-width:100%;padding:5px 11px;border-radius:10px;
+  border:1.5px solid var(--line);background:#fff;font-size:14.5px;font-weight:600;cursor:pointer}
+.piece input{width:22px;height:22px;accent-color:var(--green);flex:0 0 auto}
+.piece.done{opacity:.45;text-decoration:line-through}
+.piece .rest{color:var(--teal);font-size:12px;font-weight:700}
+/* Weiter-Leiste im Layout, nicht schwebend über dem Panel */
+#nextBar{flex:0 0 auto;min-height:72px;padding:9px 12px calc(9px + env(safe-area-inset-bottom));
+  background:var(--bg);border-top:1px solid var(--line);display:flex;gap:10px;z-index:7}
+#nextBar .btn{flex:1;min-width:0;height:54px;white-space:nowrap;box-shadow:var(--shadow)}
+.modal{position:fixed;inset:0;background:rgba(30,20,10,.55);display:none;align-items:flex-end;z-index:100}
+.modal.open{display:flex}
+.modal .sheet{background:var(--card);width:100%;max-height:92vh;max-height:92dvh;max-height:calc(var(--appH,100dvh)*.92);overflow-y:auto;border-radius:20px 20px 0 0;
+  padding:0 16px calc(24px + env(safe-area-inset-bottom))}
+.modalHead{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;background:var(--card);padding:14px 0 10px}
+.modalHead h2{flex:1;min-width:0;margin:0;font-size:19px}
+.modalHead .x{flex:0 0 48px;width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:20px}
+.projRow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.projRow .nm{flex:1;min-width:0;font-weight:700;font-size:16px;text-align:left;background:none;border:none;
+  padding:10px 2px;overflow-wrap:anywhere}
+.projRow .btn{flex:0 0 auto}
+@media(max-height:760px) and (max-width:899px){#planWrap{flex-basis:45%;min-height:272px}}
+@media(max-width:430px){
+  .hbtn small{display:none}
+  #sumBar{font-size:13.5px}
+  #hint{font-size:12.5px}
+  .card{padding:12px}
+}
+@media(min-width:900px){
+  #main{flex-direction:row}
+  #planWrap{flex:1;min-height:0}
+  #panel{flex:0 0 400px;border-left:1px solid var(--line);padding-bottom:24px}
+  #nextBar{justify-content:flex-end}
+  #nextBar .btn{flex:0 0 190px}
+  .modal{align-items:center;justify-content:center}
+  .modal .sheet{max-width:560px;border-radius:20px}
+}
+#printSheet{display:none}
+@media print{
+  #app{display:none!important}
+  #printSheet{display:block;font-family:system-ui,sans-serif;color:#000;padding:10mm}
+  #printSheet h1{font-size:20pt;margin:0 0 2mm}
+  #printSheet img{width:100%;border:1px solid #999;margin:4mm 0}
+  #printSheet table{width:100%;border-collapse:collapse;font-size:11.5pt}
+  #printSheet td{padding:2mm;border-bottom:1px solid #ccc}
+  #printSheet td:last-child{text-align:right;font-weight:700}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="logo">🪵</span>
+    <button id="projName" title="Projekt umbenennen">Projekt</button>
+    <button class="hbtn" id="undoBtn" title="Rückgängig">↩</button>
+    <button class="hbtn" id="redoBtn" title="Wiederholen">↪</button>
+    <button class="hbtn" id="menuBtn" title="Projekte &amp; Sicherung">☰<small>Menü</small></button>
+  </header>
+  <nav id="steps"></nav>
+  <div id="main">
+    <div id="planWrap">
+      <div id="statusBar"><div id="sumBar"></div><div id="hint" role="status"></div></div>
+      <div id="diagBar" aria-live="polite"></div>
+      <div id="canvasWrap">
+        <canvas id="plan"></canvas>
+        <div id="chooser"></div>
+      </div>
+      <div id="planTools" aria-label="Plan-Werkzeuge">
+        <button id="lockBtn" title="Boden/Muster feststellen" aria-pressed="false">🔓<small>Offen</small></button>
+        <button id="fullBtn" title="Plan im Vollbild" aria-pressed="false">⛶<small>Vollbild</small></button>
+        <button id="zoomOut" title="Verkleinern">－<small>Kleiner</small></button>
+        <button id="zoomIn" title="Vergrößern">＋<small>Größer</small></button>
+        <button id="fitBtn" title="Alles zeigen">⌖<small>Alles</small></button>
+        <button id="panBtn" title="Plan verschieben" aria-pressed="false">✋<small>Schieben</small></button>
+      </div>
+    </div>
+    <section id="panel"><div class="card"><h3>🪵 Vinyl-Verlegeplaner</h3><p class="sub">App startet …</p><p class="note">Bleibt diese Meldung stehen, bitte die Datei in Chrome öffnen (Menü ⋮ → „In Chrome öffnen“).</p></div></section>
+  </div>
+  <div id="nextBar"></div>
+</div>
+<noscript><div style="padding:16px;font:600 16px system-ui">Diese App braucht JavaScript. Bitte die Datei in Chrome öffnen.</div></noscript>
+<div class="modal" id="menuModal"><div class="sheet" id="menuSheet"></div></div>
+<div id="printSheet"></div>
+<input type="file" id="importFile" accept=".json,application/json" style="display:none">
+<script>
+'use strict';
+/* ============ Vinyl-Verlegeplaner (Neubau) ============
+   Maße intern in cm. Ein Bildschirm, 4 Schritte, Plan immer sichtbar. */
+const $=s=>document.querySelector(s);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const r1=v=>Math.round(v*10)/10;
+const fmt=(v,d=2)=>v.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d});
+const uid=()=>Math.random().toString(36).slice(2,9);
+function mulberry(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------- Datenmodell ---------- */
+const OPEN_TYPES={
+  door:{label:'🚪 Tür',icon:'🚪',floor:true,profile:true,skirt:true,w:90},
+  double:{label:'🚪🚪 Doppeltür',floor:true,profile:true,skirt:true,w:160},
+  slide:{label:'↔️ Schiebetür',floor:true,profile:true,skirt:true,w:100},
+  balcony:{label:'🌿 Balkontür',floor:true,profile:true,skirt:true,w:100},
+  passage:{label:'🕳️ Durchgang',floor:true,profile:true,skirt:true,w:100},
+  winfloor:{label:'🪟 Fenster bodentief',floor:true,profile:false,skirt:true,w:120},
+  window:{label:'🪟 Fenster',floor:false,profile:false,skirt:false,w:120},
+  niche:{label:'🧱 Nische mit Boden',floor:true,profile:false,skirt:false,w:120,depth:40},
+  nicheNo:{label:'🧱 Nische ohne Boden',floor:false,profile:false,skirt:false,w:120,depth:40},
+};
+const OBS_TYPES={
+  chim:{label:'🔥 Kamin / Ofen',w:90,h:60},
+  col:{label:'⬛ Säule eckig',w:40,h:40},
+  colR:{label:'⚪ Säule rund',w:40,h:40,round:true},
+  heat:{label:'♨️ Heizkörper',w:120,h:18},
+  cabinet:{label:'🗄️ Einbauschrank',w:150,h:60},
+  kitchen:{label:'🍳 Küchenzeile',w:240,h:65},
+  stairs:{label:'🪜 Treppe',w:100,h:200},
+  cutout:{label:'⬜ Aussparung',w:60,h:60},
+  bump:{label:'🧱 Wandvorsprung',w:60,h:30},
+};
+const PRESETS=[[122,18.5],[150,23],[180,22],[120,20],[90,15],[60,30]];
+function defaultFloor(){return{plankL:122,plankW:18.5,dir:'laengs',pat:'wildRest',gapMm:8,
+  minStagger:30,minEnd:25,minRow:5,seed:3}}
+function newRoom(name,poly){return{id:uid(),name,poly:poly||[[0,0],[480,0],[480,350],[0,350]],
+  ox:0,oy:0,openings:[],obstacles:[],floor:null,offX:0,firstRow:null,startLine:false}}
+function newProject(name){const r=newRoom('Raum 1');return{id:uid(),name:name||'Neues Projekt',
+  rooms:[r],activeRoom:r.id,floor:defaultFloor(),
+  order:{reserve:5,packArea:2.2,packPlanks:0,pricePack:0,priceM2:0,skirtWaste:10,underlay:true},
+  checks:{},patternLocked:false,created:Date.now()}}
+/* Speicher fehlertolerant: In manchen Webviews wirft schon der Zugriff
+   auf localStorage einen SecurityError. Dann im Arbeitsspeicher weiter
+   (App läuft, speichert aber nicht dauerhaft – Hinweis beim Start). */
+const store=(()=>{
+  const mem={};let ok=false;
+  try{const k='__vp_test';localStorage.setItem(k,'1');localStorage.removeItem(k);ok=true}catch(e){}
+  return{ok,
+    get(k){try{return ok?localStorage.getItem(k):(k in mem?mem[k]:null)}catch(e){return k in mem?mem[k]:null}},
+    set(k,v){mem[k]=v;try{if(ok)localStorage.setItem(k,v)}catch(e){}}};
+})();
+let DB;
+try{DB=JSON.parse(store.get('vinyl-perfekt-v1'))}catch(e){}
+if(!DB||!DB.projects||!Object.keys(DB.projects).length||!DB.projects[DB.active]){
+  const p=newProject('Projekt 1');DB={projects:{[p.id]:p},active:p.id};
+}
+/* Gespeicherte Projekte reparieren statt abstürzen (fehlende Felder) */
+for(const pr of Object.values(DB.projects)){
+  if(!pr.rooms||!pr.rooms.length){const r=newRoom('Raum 1');pr.rooms=[r];pr.activeRoom=r.id}
+  if(!pr.floor)pr.floor=defaultFloor();
+  if(!pr.order)pr.order=newProject().order;
+  if(!pr.checks)pr.checks={};
+  for(const rm of pr.rooms){rm.openings=rm.openings||[];rm.obstacles=rm.obstacles||[];
+    if(!rm.poly||rm.poly.length<3)rm.poly=[[0,0],[480,0],[480,350],[0,350]]}
+}
+let step=1, sel=null; // sel={kind:'opening'|'obstacle',id}
+let drawMode=false, drawPts=[], panMode=false;
+let chooserState=null, chooserGuardUntil=0;
+let planFullscreen=false;
+let panelScrollTo=null, currentHint='', toastUntil=0;
+const P=()=>DB.projects[DB.active];
+const R=()=>P().rooms.find(r=>r.id===P().activeRoom)||P().rooms[0];
+const floorOf=r=>r.floor||P().floor;
+function save(){try{store.set('vinyl-perfekt-v1',JSON.stringify(DB))}catch(e){}}
+/* Für reine Schalter (z. B. Schloss): erst sichtbar reagieren, dann gebündelt
+   speichern. So blockiert ein großes Projekt den Tipp nicht. */
+let saveSoonT=null;
+function saveSoon(){
+  if(saveSoonT)return;
+  const run=()=>{saveSoonT=null;save()};
+  if(window.requestIdleCallback)saveSoonT=requestIdleCallback(run,{timeout:600});
+  else saveSoonT=setTimeout(run,0);
+}
+function flushSaveSoon(){
+  if(!saveSoonT)return;
+  if(window.cancelIdleCallback)cancelIdleCallback(saveSoonT);
+  clearTimeout(saveSoonT);saveSoonT=null;save();
+}
+window.addEventListener('pagehide',flushSaveSoon);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushSaveSoon()});
+/* Rückgängig */
+let undoStack=[],redoStack=[];
+function pushUndo(){undoStack.push(JSON.stringify(DB));if(undoStack.length>60)undoStack.shift();redoStack=[];syncUndoBtns()}
+function syncUndoBtns(){$('#undoBtn').disabled=!undoStack.length;$('#redoBtn').disabled=!redoStack.length}
+$('#undoBtn').onclick=()=>{if(!undoStack.length)return;redoStack.push(JSON.stringify(DB));
+  DB=JSON.parse(undoStack.pop());sel=null;save();refresh();syncUndoBtns();toast('Rückgängig')};
+$('#redoBtn').onclick=()=>{if(!redoStack.length)return;undoStack.push(JSON.stringify(DB));
+  DB=JSON.parse(redoStack.pop());sel=null;save();refresh();syncUndoBtns();toast('Wiederholt')};
+let toastT;function toast(m){const t=$('#hint');if(!t)return;
+  toastUntil=Date.now()+3000;t.textContent=m;t.classList.add('toastMsg');t.title=m;
+  clearTimeout(toastT);toastT=setTimeout(()=>{toastUntil=0;t.classList.remove('toastMsg');
+    t.textContent=currentHint;t.title=currentHint},3000)}
+
+/* ---------- Geometrie ---------- */
+const signedArea=p=>{let a=0;for(let i=0;i<p.length;i++){const[x1,y1]=p[i],[x2,y2]=p[(i+1)%p.length];a+=x1*y2-x2*y1}return a/2};
+const polyArea=p=>Math.abs(signedArea(p));
+const bbox=p=>({x0:Math.min(...p.map(q=>q[0])),y0:Math.min(...p.map(q=>q[1])),
+  x1:Math.max(...p.map(q=>q[0])),y1:Math.max(...p.map(q=>q[1]))});
+const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+function pointInPoly(pt,p){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){
+  const[xi,yi]=p[i],[xj,yj]=p[j];
+  if(((yi>pt[1])!==(yj>pt[1]))&&(pt[0]<(xj-xi)*(pt[1]-yi)/(yj-yi)+xi))c=!c}return c}
+function distSeg(pt,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy||1;
+  let t=((pt[0]-a[0])*dx+(pt[1]-a[1])*dy)/L2;t=clamp(t,0,1);
+  return{d:Math.hypot(pt[0]-(a[0]+t*dx),pt[1]-(a[1]+t*dy)),t}}
+/* Polygon nach innen versetzen (Wandabstand) */
+function insetPoly(p,g){
+  if(g<=0||p.length<3)return p.map(q=>[...q]);
+  const s=signedArea(p)>0?1:-1,n=p.length,lines=[];
+  for(let i=0;i<n;i++){const a=p[i],b=p[(i+1)%n];
+    let dx=b[0]-a[0],dy=b[1]-a[1];const L=Math.hypot(dx,dy)||1;dx/=L;dy/=L;
+    const nx=-dy*s,ny=dx*s; // nach innen
+    lines.push({x:a[0]+nx*g,y:a[1]+ny*g,dx,dy});}
+  const out=[];
+  for(let i=0;i<n;i++){const l1=lines[(i+n-1)%n],l2=lines[i];
+    const den=l1.dx*l2.dy-l1.dy*l2.dx;
+    if(Math.abs(den)<1e-9){out.push([l2.x,l2.y]);continue}
+    const t=((l2.x-l1.x)*l2.dy-(l2.y-l1.y)*l2.dx)/den;
+    out.push([l1.x+l1.dx*t,l1.y+l1.dy*t]);}
+  return out;
+}
+/* Schnittfläche Polygon ∩ Rechteck (Sutherland–Hodgman) */
+function clipArea(p,rx0,ry0,rx1,ry1){
+  let poly=p;
+  const clip=(inside,inter)=>{const o=[];for(let i=0;i<poly.length;i++){
+    const a=poly[i],b=poly[(i+1)%poly.length];
+    if(inside(a))o.push(a);
+    if(inside(a)!==inside(b))o.push(inter(a,b));}poly=o};
+  const ix=(a,b,x)=>[x,a[1]+(b[1]-a[1])*(x-a[0])/((b[0]-a[0])||1e-9)];
+  const iy=(a,b,y)=>[a[0]+(b[0]-a[0])*(y-a[1])/((b[1]-a[1])||1e-9),y];
+  clip(q=>q[0]>=rx0,(a,b)=>ix(a,b,rx0));clip(q=>q[0]<=rx1,(a,b)=>ix(a,b,rx1));
+  clip(q=>q[1]>=ry0,(a,b)=>iy(a,b,ry0));clip(q=>q[1]<=ry1,(a,b)=>iy(a,b,ry1));
+  return poly.length>2?polyArea(poly):0;
+}
+/* Öffnung: Lage auf der Wand + Zusatzfläche (Nische/Leibung) */
+function openingGeom(room,o){
+  const n=room.poly.length,a=room.poly[o.wall%n],b=room.poly[(o.wall+1)%n];
+  const L=dist(a,b)||1,dx=(b[0]-a[0])/L,dy=(b[1]-a[1])/L;
+  const s=signedArea(room.poly)>0?1:-1;
+  const nx=dy*s,ny=-dx*s; // nach außen
+  const p0=[a[0]+dx*o.offset,a[1]+dy*o.offset];
+  const p1=[a[0]+dx*(o.offset+o.width),a[1]+dy*(o.offset+o.width)];
+  const depth=o.depth||0;
+  const extra=(depth>0&&(OPEN_TYPES[o.type].floor||o.reveal))?
+    [p0,p1,[p1[0]+nx*depth,p1[1]+ny*depth],[p0[0]+nx*depth,p0[1]+ny*depth]]:null;
+  return{a,b,L,dx,dy,nx,ny,p0,p1,extra,center:[(p0[0]+p1[0])/2,(p0[1]+p1[1])/2]};
+}
+function obstaclePoly(ob){
+  if(ob.round){const p=[];for(let i=0;i<36;i++){const t=i/36*Math.PI*2;
+    p.push([ob.x+ob.w/2+Math.cos(t)*ob.w/2,ob.y+ob.h/2+Math.sin(t)*ob.h/2])}return p}
+  return[[ob.x,ob.y],[ob.x+ob.w,ob.y],[ob.x+ob.w,ob.y+ob.h],[ob.x,ob.y+ob.h]];
+}
+/* Verlegefläche eines Raums (cm²) */
+function roomArea(room){
+  const f=floorOf(room),g=f.gapMm/10;
+  const ins=insetPoly(room.poly,g);
+  let a=polyArea(ins);
+  for(const ob of room.obstacles){
+    if(ob.round){const r=ob.w/2;a-=Math.min(Math.PI*r*r,clipArea(ins,ob.x,ob.y,ob.x+ob.w,ob.y+ob.h)*1.3)}
+    else a-=clipArea(ins,ob.x,ob.y,ob.x+ob.w,ob.y+ob.h);
+  }
+  for(const o of room.openings){const og=openingGeom(room,o);
+    if(og.extra)a+=polyArea(og.extra)}
+  return Math.max(0,a);
+}
+function roomPerimeter(room){
+  let per=0;const n=room.poly.length;
+  for(let i=0;i<n;i++)per+=dist(room.poly[i],room.poly[(i+1)%n]);
+  for(const o of room.openings){const t=OPEN_TYPES[o.type];
+    if(t.skirt)per-=o.width;
+    if(o.type==='niche')per+=2*(o.depth||0);}
+  return Math.max(0,per);
+}
+
+/* ---------- Verlegung berechnen (mit Reststück-Pool) ---------- */
+function toUV(pt,dir){
+  if(dir==='quer')return[pt[1],pt[0]];
+  if(dir==='diag'){const c=Math.SQRT1_2;return[(pt[0]+pt[1])*c,(-pt[0]+pt[1])*c]}
+  return[pt[0],pt[1]];
+}
+function fromUV(uv,dir){
+  if(dir==='quer')return[uv[1],uv[0]];
+  if(dir==='diag'){const c=Math.SQRT1_2;return[(uv[0]-uv[1])*c,(uv[0]+uv[1])*c]}
+  return[uv[0],uv[1]];
+}
+/* Schnittintervalle einer waagerechten Linie v mit Polygon (UV-Koordinaten) */
+function scanIntervals(polyUV,v){
+  const xs=[];
+  for(let i=0;i<polyUV.length;i++){const a=polyUV[i],b=polyUV[(i+1)%polyUV.length];
+    if((a[1]<=v&&b[1]>v)||(b[1]<=v&&a[1]>v))
+      xs.push(a[0]+(b[0]-a[0])*(v-a[1])/(b[1]-a[1]));}
+  xs.sort((x,y)=>x-y);const out=[];
+  for(let i=0;i+1<xs.length;i+=2)if(xs[i+1]-xs[i]>0.3)out.push([xs[i],xs[i+1]]);
+  return out;
+}
+function unionIntervals(list){
+  list=list.filter(iv=>iv[1]-iv[0]>0.3).sort((a,b)=>a[0]-b[0]);const out=[];
+  for(const iv of list){const last=out[out.length-1];
+    if(last&&iv[0]<=last[1]+0.5)last[1]=Math.max(last[1],iv[1]);else out.push([...iv])}
+  return out;
+}
+function subtractIntervals(list,cuts){
+  let out=list;
+  for(const c of cuts){const next=[];
+    for(const iv of out){
+      if(c[1]<=iv[0]||c[0]>=iv[1]){next.push(iv);continue}
+      if(c[0]>iv[0]+0.3)next.push([iv[0],c[0]]);
+      if(c[1]<iv[1]-0.3)next.push([c[1],iv[1]]);
+    }out=next;}
+  return out;
+}
+/* Reihenbreiten: erste/letzte Reihe ausgleichen statt schmalem Streifen */
+function rowWidths(B,W,minRow,firstRow){
+  if(B<=W)return[B];
+  if(firstRow&&firstRow>2&&firstRow<B-2){
+    const widths=[firstRow];let rest=B-firstRow;
+    while(rest>W+0.01){widths.push(W);rest-=W}
+    widths.push(rest);return widths;
+  }
+  const n=Math.ceil(B/W-1e-9),rem=B-(n-1)*W;
+  if(rem>=Math.max(minRow,W*0.35)||n===1){
+    const widths=Array(n-1).fill(W);widths.push(rem);return widths;
+  }
+  const edge=(W+rem)/2,widths=[edge];
+  for(let i=0;i<n-2;i++)widths.push(W);
+  widths.push(edge);return widths;
+}
+/* Ein Raum verlegen. pool wird über Räume hinweg geteilt (Reststücke weiterverwenden).
+   opts: {offX, firstRow} überschreibt Raumwerte (für Optimierung). */
+function layoutRoom(room,pool,opts){
+  opts=opts||{};
+  const f=floorOf(room),g=f.gapMm/10,L=f.plankL,W=f.plankW;
+  const ins=insetPoly(room.poly,g);
+  const polyUV=ins.map(p=>toUV(p,f.dir));
+  const extras=room.openings.map(o=>openingGeom(room,o).extra).filter(Boolean)
+    .map(p=>p.map(q=>toUV(q,f.dir)));
+  const obsUV=room.obstacles.map(ob=>obstaclePoly(ob).map(p=>toUV(p,f.dir)));
+  const bb=bbox(polyUV),B=bb.y1-bb.y0;
+  const offX=opts.offX!==undefined?opts.offX:(room.offX||0);
+  const firstRow=opts.firstRow!==undefined?opts.firstRow:room.firstRow;
+  const widths=rowWidths(B,W,f.minRow,firstRow);
+  const rnd=mulberry(f.seed*1000+room.id.charCodeAt(0));
+  const rows=[];let v=bb.y0,newPlanks=0,laidPieces=0,prevJoints=[];
+  const warnings=[];
+  widths.forEach((rw,ri)=>{
+    const v0=v,v1=v+rw,vm=(v0+v1)/2;v=v1;
+    let ivs=[];
+    for(const sv of[v0+rw*0.15,vm,v1-rw*0.15]){
+      ivs=ivs.concat(scanIntervals(polyUV,sv));
+      for(const ex of extras)ivs=ivs.concat(scanIntervals(ex,sv));
+    }
+    ivs=unionIntervals(ivs);
+    let cuts=[];for(const ob of obsUV)cuts=cuts.concat(scanIntervals(ob,vm));
+    ivs=subtractIntervals(ivs,cuts);
+    const pieces=[];
+    for(const[a,b]of ivs){
+      const len=b-a;if(len<1)continue;
+      /* erstes Stück je nach Verband */
+      let first;
+      if(f.pat==='half')first=L-(((offX+(ri%2)*L/2+(a-bb.x0))%L)+L)%L;
+      else if(f.pat==='third')first=L-(((offX+(ri%3)*L/3+(a-bb.x0))%L)+L)%L;
+      else{
+        /* Wild: erstes Stück so wählen, dass Fugen zur Vorreihe
+           mindestens minStagger Abstand haben. Reststücke bevorzugen. */
+        const cands=[];
+        if(f.pat==='wildRest')
+          pool.filter(p=>p.wid>=rw-0.1&&p.len>=f.minEnd&&p.len<len-1)
+            .sort((x,y)=>y.len-x.len).forEach(p=>cands.push(p.len));
+        for(let i=0;i<24;i++)cands.push(f.minEnd+rnd()*(L-2*f.minEnd));
+        let bestFirst=cands[0],bestDist=-1;
+        for(const raw of cands){
+          let cand=((raw+offX)%L+L)%L;if(cand<f.minEnd)cand+=f.minEnd;
+          if(cand>=len)continue;
+          let minD=1e9;
+          for(let j=a+cand;j<b-1;j+=L)
+            for(const pj of prevJoints)minD=Math.min(minD,Math.abs(j-pj));
+          if(minD>=f.minStagger){bestFirst=cand;bestDist=minD;break}
+          if(minD>bestDist){bestDist=minD;bestFirst=cand}
+        }
+        first=bestFirst;
+      }
+      if(first>=len)first=len;
+      const lens=[];let rest=len-first;
+      lens.push(first);
+      while(rest>L+0.01){lens.push(L);rest-=L}
+      if(rest>0.01)lens.push(rest);
+      /* zu kurzes Endstück mit vorherigem Stück ausgleichen */
+      if(lens.length>1&&lens[lens.length-1]<f.minEnd){
+        const need=f.minEnd-lens[lens.length-1];
+        if(lens[lens.length-2]-need>=f.minEnd){
+          lens[lens.length-2]-=need;lens[lens.length-1]+=need;}
+      }
+      let u=a;
+      lens.forEach(pl=>{
+        /* Stück aus Pool oder neue Diele */
+        let src='neu',bestIdx=-1,bestScore=1e18;
+        pool.forEach((p,i)=>{if(p.wid>=rw-0.1&&p.len>=pl-0.05){
+          const score=p.len*p.wid;if(score<bestScore){bestScore=score;bestIdx=i}}});
+        let srcLen=L,srcWid=W;
+        if(bestIdx>=0){const p=pool.splice(bestIdx,1)[0];src='Rest';srcLen=p.len;srcWid=p.wid}
+        else newPlanks++;
+        /* Reste zurück in den Pool */
+        const leftLen=srcLen-pl,leftWid=srcWid-rw;
+        if(leftLen>=f.minEnd&&srcWid>=4)pool.push({len:leftLen,wid:srcWid});
+        else if(leftWid>=4&&pl>=f.minEnd)pool.push({len:pl,wid:leftWid});
+        pieces.push({u0:u,u1:u+pl,len:pl,src});
+        u+=pl;laidPieces++;
+      });
+    }
+    rows.push({idx:ri,v0,v1,width:rw,pieces});
+    prevJoints=pieces.slice(0,-1).map(p=>p.u1);
+  });
+  /* Warnungen aus echter Stückliste */
+  const firstW=widths[0],lastW=widths[widths.length-1];
+  if(widths.length>1&&Math.min(firstW,lastW)<f.minRow)
+    warnings.push({text:`Randreihe nur ${fmt(Math.min(firstW,lastW),1)} cm breit – das wird fummelig und kann brechen.`,fix:'balance'});
+  let shortEnds=0,minJoint=1e9;
+  rows.forEach((row,ri)=>{
+    row.pieces.forEach((pc,pi)=>{
+      if(pc.len<f.minEnd-0.5&&row.pieces.length>1)shortEnds++;
+      if(ri>0&&pi<row.pieces.length-1){
+        for(const q of rows[ri-1].pieces.slice(0,-1))
+          minJoint=Math.min(minJoint,Math.abs(pc.u1-q.u1));
+      }
+    });
+  });
+  if(shortEnds)warnings.push({text:`${shortEnds}× Endstück kürzer als ${f.minEnd} cm – Muster verschieben oder „Beste Lösung“ suchen.`,fix:'best'});
+  if(minJoint<f.minStagger-0.5&&f.pat!=='half'&&f.pat!=='third')
+    warnings.push({text:`Fugenversatz stellenweise nur ${fmt(minJoint,0)} cm (Ziel ≥ ${f.minStagger} cm).`,fix:'best'});
+  const bbRoom=bbox(room.poly);
+  if(Math.max(bbRoom.x1-bbRoom.x0,bbRoom.y1-bbRoom.y0)>800)
+    warnings.push({text:'Raum länger als 8 m: Dehnungsfuge / Trennprofil einplanen (Herstellerangabe prüfen).'});
+  if(f.dir==='diag')warnings.push({text:'Diagonal-Verlegung: mehr Verschnitt einplanen, Reserve eher 10–15 %.'});
+  return{rows,newPlanks,laidPieces,warnings,area:roomArea(room),
+    firstW,lastW,bbUV:bb,dir:f.dir};
+}
+/* Alles berechnen: Räume teilen sich den Reststück-Pool */
+function computeAll(){
+  const pool=[];let area=0,planks=0,pieces=0;const perRoom={},warnings=[];
+  for(const room of P().rooms){
+    const lay=layoutRoom(room,pool);
+    perRoom[room.id]=lay;area+=lay.area;planks+=lay.newPlanks;pieces+=lay.laidPieces;
+    lay.warnings.forEach(w=>warnings.push({...w,room:room.name}));
+  }
+  const o=P().order,f=P().floor;
+  const areaM2=area/10000;
+  const needArea=areaM2*(1+o.reserve/100);
+  const planksReserve=Math.ceil(planks*(1+o.reserve/100));
+  let packs=null;
+  if(o.packArea>0)packs=Math.ceil(needArea/o.packArea-1e-9);
+  if(o.packPlanks>0)packs=Math.max(packs||0,Math.ceil(planksReserve/o.packPlanks-1e-9));
+  let price=null;
+  if(packs&&o.pricePack>0)price=packs*o.pricePack;
+  else if(o.priceM2>0)price=needArea*o.priceM2;
+  let skirtCm=0,profileCm=0,profileCount=0;
+  for(const room of P().rooms){
+    skirtCm+=roomPerimeter(room);
+    for(const op of room.openings)
+      if(op.profile){profileCm+=op.width;profileCount++}
+  }
+  const skirtM=skirtCm/100*(1+o.skirtWaste/100);
+  return{areaM2,planks,planksReserve,pieces,needArea,packs,price,perRoom,warnings,
+    skirtM,profileM:profileCm/100,profileCount,
+    underlayM2:o.underlay?needArea:0,poolLeft:pool.length};
+}
+/* Beste Lösung: Dielenanzahl ist Zielgröße Nr. 1, dann Warnungen/Endstücke */
+function bestLayout(room){
+  const f=floorOf(room);
+  const cur=layoutRoom(room,[]);
+  let best={offX:room.offX||0,firstRow:room.firstRow,lay:cur,score:scoreLay(cur)};
+  const firstRows=[null];
+  const bb=bbox(room.poly),B=f.dir==='quer'?bb.x1-bb.x0:bb.y1-bb.y0;
+  for(const fr of[f.plankW*0.5,f.plankW*0.65,f.plankW*0.8])
+    if(fr<B-f.plankW)firstRows.push(fr);
+  for(const fr of firstRows)
+    for(let off=0;off<f.plankL;off+=2){
+      const lay=layoutRoom(room,[],{offX:off,firstRow:fr});
+      const sc=scoreLay(lay);
+      if(sc<best.score-1e-9)best={offX:off,firstRow:fr,lay,score:sc};
+    }
+  return{best,cur};
+  function scoreLay(lay){
+    let s=lay.newPlanks*1000+lay.warnings.length*40;
+    lay.rows.forEach(r=>r.pieces.forEach(p=>{if(p.len<f.minEnd)s+=25}));
+    s+=Math.max(0,f.minRow-Math.min(lay.firstW,lay.lastW))*10;
+    return s;
+  }
+}
+
+/* ---------- Plan zeichnen ---------- */
+const cv=$('#plan');let ctx=null;try{ctx=cv.getContext('2d')}catch(e){}
+let view={scale:1,tx:0,ty:0}; // Welt (cm) -> Bildschirm: x*scale+tx
+const w2s=p=>[p[0]*view.scale+view.tx,p[1]*view.scale+view.ty];
+const s2w=p=>[(p[0]-view.tx)/view.scale,(p[1]-view.ty)/view.scale];
+function fitView(){
+  const wrap=$('#canvasWrap').getBoundingClientRect();
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const room of P().rooms)for(const q of room.poly){
+    x0=Math.min(x0,q[0]+room.ox);y0=Math.min(y0,q[1]+room.oy);
+    x1=Math.max(x1,q[0]+room.ox);y1=Math.max(y1,q[1]+room.oy);}
+  const pad=34,w=Math.max(50,x1-x0),h=Math.max(50,y1-y0);
+  view.scale=Math.min((wrap.width-pad*2)/w,(wrap.height-pad*2)/h);
+  view.tx=(wrap.width-w*view.scale)/2-x0*view.scale;
+  view.ty=(wrap.height-h*view.scale)/2-y0*view.scale;
+}
+const WOOD=['#d9b380','#cfa873','#e2bc8a','#d3a96e','#dcb57f','#c9a068'];
+/* Letzte Berechnung merken: Reine Ansicht-Wechsel (Vollbild, Resize,
+   Zoom, Schieben) dürfen die Verlegung NICHT neu berechnen und das Panel
+   NICHT neu aufbauen – das hat große Projekte sekundenlang blockiert. */
+let lastCalc=null;
+function pathPoly(poly,ox,oy){ctx.beginPath();
+  poly.forEach((q,i)=>{const s=w2s([q[0]+ox,q[1]+oy]);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});
+  ctx.closePath()}
+function drawPlan(calc){
+  if(!ctx)return;
+  const wrap=$('#canvasWrap').getBoundingClientRect();
+  /* DPR begrenzen: Auf Handy-Displays (DPR 3) wäre die Canvas sonst
+     ~2,8 Mio. Pixel groß und jedes Neuzeichnen entsprechend träge. */
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  if(cv.width!==Math.round(wrap.width*dpr)||cv.height!==Math.round(wrap.height*dpr)){
+    cv.width=Math.round(wrap.width*dpr);cv.height=Math.round(wrap.height*dpr)}
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,wrap.width,wrap.height);
+  calc=calc||computeAll();lastCalc=calc;drawPlan._labels=[];
+  /* Aktiven Raum zuerst beschriften, damit sein Etikett nie verdrängt wird */
+  const roomsSorted=[...P().rooms].sort((a,b)=>(b.id===R().id)-(a.id===R().id));
+  for(const room of roomsSorted){
+    const active=room.id===R().id,f=floorOf(room),lay=calc.perRoom[room.id];
+    const ins=insetPoly(room.poly,f.gapMm/10);
+    /* Dielen */
+    ctx.save();
+    pathPoly(ins,room.ox,room.oy);
+    for(const o of room.openings){const og=openingGeom(room,o);
+      if(og.extra){og.extra.forEach((q,i)=>{const s=w2s([q[0]+room.ox,q[1]+room.oy]);
+        i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});ctx.closePath()}}
+    for(const ob of room.obstacles){
+      const op=obstaclePoly(ob);
+      op.forEach((q,i)=>{const s=w2s([q[0]+room.ox,q[1]+room.oy]);
+        i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});ctx.closePath();}
+    ctx.clip('evenodd');
+    /* Dielen gebündelt zeichnen: ein Pfad je Holzfarbe + ein Kontur-Pfad,
+       statt tausender einzelner fill/stroke. Stücke außerhalb des
+       sichtbaren Bereichs werden übersprungen. */
+    const rnd=mulberry(42);
+    const hasP2D=typeof Path2D!=='undefined';
+    const byColor=hasP2D?WOOD.map(()=>new Path2D()):[],edges=hasP2D?new Path2D():null;
+    /* Bildschirm-Koordinaten direkt rechnen (keine Zwischen-Arrays je
+       Diele – das war bei tausenden Stücken der teure Teil). */
+    const sc=view.scale,diagC=Math.SQRT1_2;
+    let A,B,C,D;
+    if(lay.dir==='quer'){A=0;B=sc;C=sc;D=0}
+    else if(lay.dir==='diag'){A=sc*diagC;B=-sc*diagC;C=sc*diagC;D=sc*diagC}
+    else{A=sc;B=0;C=0;D=sc}
+    const TX=room.ox*sc+view.tx,TY=room.oy*sc+view.ty;
+    const showEdges=f.plankL*sc>=6; // Fugen bei Mini-Zoom unsichtbar
+    for(const row of lay.rows){
+      const v0=row.v0,v1=row.v1;
+      for(const pc of row.pieces){
+        const col=Math.floor(rnd()*WOOD.length);
+        const x0=A*pc.u0+B*v0+TX,y0=C*pc.u0+D*v0+TY;
+        const x1=A*pc.u1+B*v0+TX,y1=C*pc.u1+D*v0+TY;
+        const x2=A*pc.u1+B*v1+TX,y2=C*pc.u1+D*v1+TY;
+        const x3=A*pc.u0+B*v1+TX,y3=C*pc.u0+D*v1+TY;
+        if(Math.max(x0,x1,x2,x3)<-2||Math.min(x0,x1,x2,x3)>wrap.width+2||
+           Math.max(y0,y1,y2,y3)<-2||Math.min(y0,y1,y2,y3)>wrap.height+2)continue;
+        const path=hasP2D?byColor[col]:null; if(!path)continue;
+        path.moveTo(x0,y0);path.lineTo(x1,y1);path.lineTo(x2,y2);path.lineTo(x3,y3);
+        path.closePath();
+        if(showEdges){
+          edges.moveTo(x0,y0);edges.lineTo(x1,y1);edges.lineTo(x2,y2);edges.lineTo(x3,y3);
+          edges.closePath();
+        }
+      }
+    }
+    byColor.forEach((path,i)=>{ctx.fillStyle=WOOD[i];ctx.fill(path)});
+    if(edges){ctx.strokeStyle='rgba(90,60,30,.55)';ctx.lineWidth=1;ctx.stroke(edges)}
+    ctx.restore();
+    /* Wände */
+    pathPoly(room.poly,room.ox,room.oy);
+    ctx.strokeStyle=active?'#4a3220':'#9a8468';ctx.lineWidth=active?5:3;ctx.stroke();
+    /* Öffnungen */
+    for(const o of room.openings){
+      const og=openingGeom(room,o),t=OPEN_TYPES[o.type];
+      const p0=w2s([og.p0[0]+room.ox,og.p0[1]+room.oy]),p1=w2s([og.p1[0]+room.ox,og.p1[1]+room.oy]);
+      ctx.strokeStyle='#f8f2e4';ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(p0[0],p0[1]);ctx.lineTo(p1[0],p1[1]);ctx.stroke();
+      const isSel=sel&&sel.kind==='opening'&&sel.id===o.id;
+      ctx.strokeStyle=isSel?'#b3261e':(o.type.startsWith('win')?'#2a6db0':'#17635a');
+      ctx.lineWidth=isSel?5:3;ctx.setLineDash(o.type==='passage'?[6,5]:[]);
+      ctx.beginPath();ctx.moveTo(p0[0],p0[1]);ctx.lineTo(p1[0],p1[1]);ctx.stroke();ctx.setLineDash([]);
+      if(o.type==='window'||o.type==='winfloor'){
+        const off=[og.nx*5,og.ny*5];
+        ctx.lineWidth=1.6;ctx.beginPath();
+        ctx.moveTo(p0[0]+off[0],p0[1]+off[1]);ctx.lineTo(p1[0]+off[0],p1[1]+off[1]);ctx.stroke();
+      }
+      if(o.type==='door'||o.type==='double'||o.type==='balcony'){
+        /* Türblatt + Schwenkbogen nach innen */
+        const inw=[-og.nx,-og.ny],r=o.width*view.scale*(o.type==='double'?0.5:1);
+        ctx.strokeStyle='rgba(23,99,90,.8)';ctx.lineWidth=2;
+        ctx.beginPath();ctx.moveTo(p0[0],p0[1]);
+        ctx.lineTo(p0[0]+inw[0]*r,p0[1]+inw[1]*r);ctx.stroke();
+        const wallDir=[(p1[0]-p0[0])/(o.width*view.scale||1),(p1[1]-p0[1])/(o.width*view.scale||1)];
+        const cross=inw[0]*wallDir[1]-inw[1]*wallDir[0];
+        ctx.beginPath();ctx.arc(p0[0],p0[1],r,
+          Math.atan2(inw[1],inw[0]),Math.atan2(wallDir[1],wallDir[0]),
+          cross<0);ctx.stroke();
+      }
+      if(og.extra){pathPoly(og.extra,room.ox,room.oy);
+        ctx.strokeStyle='#17635a';ctx.lineWidth=2.5;ctx.stroke()}
+      if(isSel){ctx.fillStyle='#b3261e';
+        [p0,p1].forEach(p=>{ctx.beginPath();ctx.arc(p[0],p[1],7,0,7);ctx.fill()})}
+    }
+    /* Hindernisse */
+    for(const ob of room.obstacles){
+      const isSel=sel&&sel.kind==='obstacle'&&sel.id===ob.id;
+      pathPoly(obstaclePoly(ob),room.ox,room.oy);
+      ctx.fillStyle=isSel?'rgba(179,38,30,.28)':'rgba(90,70,50,.32)';ctx.fill();
+      ctx.strokeStyle=isSel?'#b3261e':'#5a4632';ctx.lineWidth=isSel?3.5:2.5;ctx.stroke();
+      const c=w2s([ob.x+ob.w/2+room.ox,ob.y+ob.h/2+room.oy]);
+      const label=OBS_TYPES[ob.type].label.split(' ').slice(1).join(' ')||OBS_TYPES[ob.type].label;
+      ctx.font='700 12.5px system-ui';
+      if(ob.w*view.scale>Math.max(56,ctx.measureText(label).width+10)&&ob.h*view.scale>34){
+        ctx.fillStyle='#3a2a1a';ctx.textAlign='center';
+        ctx.fillText(label,c[0],c[1]-1);
+        ctx.font='12px system-ui';ctx.fillText(`${Math.round(ob.w)}×${Math.round(ob.h)}`,c[0],c[1]+14);
+      }
+      if(isSel){const h=w2s([ob.x+ob.w+room.ox,ob.y+ob.h+room.oy]);
+        ctx.fillStyle='#b3261e';ctx.beginPath();ctx.arc(h[0],h[1],11,0,7);ctx.fill();
+        ctx.fillStyle='#fff';ctx.font='700 13px system-ui';ctx.textAlign='center';
+        ctx.fillText('⤡',h[0],h[1]+4.5);}
+    }
+    /* Startlinie */
+    if(room.startLine){
+      const door=room.openings.find(o=>OPEN_TYPES[o.type].floor);
+      if(door){const og=openingGeom(room,door),bb=bbox(room.poly);
+        const c=og.center;ctx.strokeStyle='#b3261e';ctx.lineWidth=2.5;ctx.setLineDash([8,5]);
+        ctx.beginPath();
+        let a,b;
+        if(f.dir==='quer'){a=w2s([bb.x0+room.ox,c[1]+room.oy]);b=w2s([bb.x1+room.ox,c[1]+room.oy])}
+        else{a=w2s([c[0]+room.ox,bb.y0+room.oy]);b=w2s([c[0]+room.ox,bb.y1+room.oy])}
+        ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.setLineDash([]);
+        ctx.fillStyle='#b3261e';ctx.font='700 12px system-ui';ctx.textAlign='left';
+        ctx.fillText('Startlinie',a[0]+5,a[1]-6);}
+    }
+    /* Raumname + Maße: aktiv zuerst, lange Namen kürzen, Kollisionen auslassen */
+    const bb=bbox(room.poly);
+    const nc=w2s([(bb.x0+bb.x1)/2+room.ox,bb.y0+room.oy]);
+    let label=active?`${room.name} · ${fmt((bb.x1-bb.x0)/100)} × ${fmt((bb.y1-bb.y0)/100)} m`:room.name;
+    ctx.font='700 13px system-ui';
+    const maxLabelW=Math.min(wrap.width-16,Math.max(92,(bb.x1-bb.x0)*view.scale));
+    if(active&&ctx.measureText(label).width+18>maxLabelW)label=room.name;
+    while(label.length>4&&ctx.measureText(label).width+18>maxLabelW)
+      label=label.slice(0,-2).trim()+'…';
+    const tw=ctx.measureText(label).width;
+    const lx=clamp(nc[0]-tw/2-9,4,Math.max(4,wrap.width-tw-22));
+    const ly=clamp(nc[1]-30,4,Math.max(4,wrap.height-28));
+    const rect={x:lx,y:ly,w:tw+18,h:24};
+    const collides=drawPlan._labels.some(r=>rect.x<r.x+r.w+4&&rect.x+rect.w+4>r.x&&
+      rect.y<r.y+r.h+4&&rect.y+rect.h+4>r.y);
+    if(active||!collides){
+      drawPlan._labels.push(rect);
+      ctx.fillStyle='rgba(255,253,248,.94)';
+      ctx.beginPath();ctx.roundRect(rect.x,rect.y,rect.w,rect.h,8);ctx.fill();
+      ctx.strokeStyle='#e2d5bf';ctx.lineWidth=1;ctx.stroke();
+      ctx.fillStyle='#4a3220';ctx.textAlign='center';ctx.fillText(label,rect.x+rect.w/2,rect.y+16);
+    }
+    /* Ecken-Griffe in Schritt 1 */
+    if(active&&step===1&&!drawMode){
+      room.poly.forEach(q=>{const s=w2s([q[0]+room.ox,q[1]+room.oy]);
+        ctx.fillStyle='#fff';ctx.strokeStyle='#b45f22';ctx.lineWidth=3;
+        ctx.beginPath();ctx.arc(s[0],s[1],11,0,7);ctx.fill();ctx.stroke();});
+    }
+  }
+  /* Zeichenmodus */
+  if(drawMode&&drawPts.length){
+    ctx.strokeStyle='#b45f22';ctx.lineWidth=3.5;ctx.setLineDash([7,5]);ctx.beginPath();
+    drawPts.forEach((q,i)=>{const s=w2s(q);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});
+    ctx.stroke();ctx.setLineDash([]);
+    drawPts.forEach(q=>{const s=w2s(q);ctx.fillStyle='#b45f22';
+      ctx.beginPath();ctx.arc(s[0],s[1],8,0,7);ctx.fill()});
+  }
+  return calc;
+}
+
+/* ---------- Finger-Bedienung ---------- */
+const pointers=new Map();let drag=null,pinch=null;
+function evPos(e){const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
+cv.addEventListener('pointerdown',e=>{
+  try{cv.setPointerCapture(e.pointerId)}catch(err){}
+  pointers.set(e.pointerId,evPos(e));
+  if(chooserState)closeChooser(true);
+  if(pointers.size===2){const p=[...pointers.values()];
+    pinch={d:Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]),scale:view.scale,
+      mid:[(p[0][0]+p[1][0])/2,(p[0][1]+p[1][1])/2],tx:view.tx,ty:view.ty};
+    drag=null;return}
+  const sp=evPos(e),wp=s2w(sp),room=R();
+  const lp=[wp[0]-room.ox,wp[1]-room.oy];
+  drag={start:sp,wp,lp,moved:false,kind:'tap'};
+  if(panMode){drag.kind='pan';return}
+  if(drawMode){drag.kind='draw';return}
+  if(step===1){
+    /* Ecke ziehen? */
+    for(let i=0;i<room.poly.length;i++){
+      const s=w2s([room.poly[i][0]+room.ox,room.poly[i][1]+room.oy]);
+      if(Math.hypot(s[0]-sp[0],s[1]-sp[1])<30){drag.kind='corner';drag.idx=i;pushUndo();return}
+    }
+    if(pointInPoly(lp,room.poly)){drag.kind='room';drag.ox=room.ox;drag.oy=room.oy;pushUndo();return}
+  }
+  if(step===2){
+    if(P().patternLocked){drag.kind='pan';return}
+    drag.kind='pattern';drag.offX=room.offX||0;
+    drag.firstRow=room.firstRow;pushUndo();return}
+  if(step===3){
+    /* Größen-Griff des gewählten Hindernisses */
+    if(sel&&sel.kind==='obstacle'){
+      const ob=room.obstacles.find(o=>o.id===sel.id);
+      if(ob){const h=w2s([ob.x+ob.w+room.ox,ob.y+ob.h+room.oy]);
+        if(Math.hypot(h[0]-sp[0],h[1]-sp[1])<32){drag.kind='resize';drag.ob=ob;pushUndo();return}}
+    }
+    /* Hindernis ziehen */
+    for(let i=room.obstacles.length-1;i>=0;i--){const ob=room.obstacles[i];
+      if(lp[0]>=ob.x&&lp[0]<=ob.x+ob.w&&lp[1]>=ob.y&&lp[1]<=ob.y+ob.h){
+        drag.kind='obstacle';drag.ob=ob;drag.dx=lp[0]-ob.x;drag.dy=lp[1]-ob.y;
+        sel={kind:'obstacle',id:ob.id};pushUndo();return}}
+    /* Öffnung an Wand ziehen */
+    for(const o of room.openings){const og=openingGeom(room,o);
+      const d=distSeg(lp,og.p0,og.p1);
+      if(d.d*view.scale<26){drag.kind='opening';drag.o=o;
+        drag.grab=d.t*o.width;sel={kind:'opening',id:o.id};pushUndo();return}}
+  }
+});
+cv.addEventListener('pointermove',e=>{
+  if(!pointers.has(e.pointerId))return;
+  pointers.set(e.pointerId,evPos(e));
+  if(pinch&&pointers.size===2){const p=[...pointers.values()];
+    const d=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);
+    const mid=[(p[0][0]+p[1][0])/2,(p[0][1]+p[1][1])/2];
+    const ns=clamp(pinch.scale*d/Math.max(1,pinch.d),0.05,8);
+    const wpt=[(pinch.mid[0]-pinch.tx)/pinch.scale,(pinch.mid[1]-pinch.ty)/pinch.scale];
+    view.scale=ns;view.tx=mid[0]-wpt[0]*ns;view.ty=mid[1]-wpt[1]*ns;
+    drawPlan(lastCalc);return}
+  if(!drag)return;
+  const sp=evPos(e),wp=s2w(sp),room=R();
+  const dxs=sp[0]-drag.start[0],dys=sp[1]-drag.start[1];
+  if(Math.hypot(dxs,dys)>7)drag.moved=true;
+  if(!drag.moved)return;
+  const lp=[wp[0]-room.ox,wp[1]-room.oy];
+  if(drag.kind==='pan'){view.tx+=sp[0]-(drag.last?drag.last[0]:drag.start[0]);
+    view.ty+=sp[1]-(drag.last?drag.last[1]:drag.start[1]);}
+  else if(drag.kind==='corner'){
+    /* Magnet: 1-cm-Raster, an anderen Ecken ausrichten */
+    let nx=Math.round(lp[0]),ny=Math.round(lp[1]);
+    room.poly.forEach((q,i)=>{if(i!==drag.idx){
+      if(Math.abs(q[0]-nx)<12)nx=q[0];if(Math.abs(q[1]-ny)<12)ny=q[1];}});
+    room.poly[drag.idx]=[nx,ny];
+  }
+  else if(drag.kind==='room'){room.ox=drag.ox+(wp[0]-drag.wp[0]);room.oy=drag.oy+(wp[1]-drag.wp[1])}
+  else if(drag.kind==='pattern'){
+    const f=floorOf(room),du=(wp[0]-drag.wp[0]),dv=(wp[1]-drag.wp[1]);
+    const along=f.dir==='quer'?dv:du,across=f.dir==='quer'?du:dv;
+    room.offX=((drag.offX+along)%f.plankL+f.plankL)%f.plankL;
+    const bb=bbox(room.poly),B=f.dir==='quer'?bb.x1-bb.x0:bb.y1-bb.y0;
+    const base=drag.firstRow||Math.min(f.plankW,B/2);
+    room.firstRow=clamp(base+across,3,Math.min(f.plankW*1.6,B-3));
+  }
+  else if(drag.kind==='obstacle'){
+    drag.ob.x=Math.round(lp[0]-drag.dx);drag.ob.y=Math.round(lp[1]-drag.dy);}
+  else if(drag.kind==='resize'){
+    drag.ob.w=Math.max(10,Math.round(lp[0]-drag.ob.x));
+    drag.ob.h=drag.ob.round?drag.ob.w:Math.max(10,Math.round(lp[1]-drag.ob.y));}
+  else if(drag.kind==='opening'){
+    const og=openingGeom(room,drag.o);
+    const proj=(lp[0]-og.a[0])*og.dx+(lp[1]-og.a[1])*og.dy;
+    drag.o.offset=clamp(Math.round(proj-drag.grab),0,Math.max(0,og.L-drag.o.width));
+  }
+  drag.last=sp;
+  if(drag.kind==='pan')drawPlan(lastCalc); // nur Ansicht, keine Neuberechnung
+  else updateSum(drawPlan());
+});
+cv.addEventListener('pointerup',e=>{
+  pointers.delete(e.pointerId);
+  if(pointers.size<2)pinch=null;
+  if(!drag)return;
+  const wasDrag=drag;drag=null;
+  if(wasDrag.moved){save();refresh(false);return}
+  /* Tipp */
+  const room=R(),lp=wasDrag.lp,wp=wasDrag.wp;
+  if(drawMode){
+    let pt=[Math.round(wp[0]/5)*5,Math.round(wp[1]/5)*5];
+    if(drawPts.length){const last=drawPts[drawPts.length-1];
+      if(Math.abs(pt[0]-last[0])<15)pt[0]=last[0];
+      if(Math.abs(pt[1]-last[1])<15)pt[1]=last[1];}
+    if(drawPts.length>=3&&dist(pt,drawPts[0])*view.scale<34){finishDraw();return}
+    drawPts.push(pt);drawPlan();renderPanel();return;
+  }
+  if(step===1){
+    /* anderen Raum antippen = aktivieren */
+    for(const r of P().rooms)
+      if(r.id!==room.id&&pointInPoly([wp[0]-r.ox,wp[1]-r.oy],r.poly)){
+        P().activeRoom=r.id;sel=null;save();refresh();return}
+    return;
+  }
+  if(step===3){
+    /* Wand getroffen? */
+    let bestWall=-1,bestD=1e9,bestT=0;
+    room.poly.forEach((a,i)=>{const b=room.poly[(i+1)%room.poly.length];
+      const d=distSeg(lp,a,b);if(d.d<bestD){bestD=d.d;bestWall=i;bestT=d.t}});
+    if(bestD*view.scale<30){
+      const wallLen=dist(room.poly[bestWall],room.poly[(bestWall+1)%room.poly.length]);
+      showChooser('Was ist an dieser Wand?',Object.entries(OPEN_TYPES).map(([k,t])=>
+        ({label:t.label,fn:()=>addOpening(k,bestWall,bestT*wallLen)})));
+      return;
+    }
+    if(pointInPoly(lp,room.poly)){
+      showChooser('Hindernis hier einsetzen?',Object.entries(OBS_TYPES).map(([k,t])=>
+        ({label:t.label,fn:()=>addObstacle(k,lp)})));
+      return;
+    }
+    sel=null;refresh(false);
+  }
+});
+cv.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);drag=null;pinch=null});
+cv.addEventListener('wheel',e=>{e.preventDefault();
+  const sp=evPos(e),wpt=s2w(sp);
+  view.scale=clamp(view.scale*(e.deltaY<0?1.12:0.89),0.05,8);
+  view.tx=sp[0]-wpt[0]*view.scale;view.ty=sp[1]-wpt[1]*view.scale;drawPlan(lastCalc);
+},{passive:false});
+function syncPlanTools(){
+  const locked=!!P().patternLocked,lock=$('#lockBtn'),full=$('#fullBtn'),pan=$('#panBtn');
+  lock.classList.toggle('locked',locked);lock.setAttribute('aria-pressed',locked);
+  lock.innerHTML=locked?'🔒<small>Fest</small>':'🔓<small>Offen</small>';
+  lock.title=locked?'Boden/Muster ist festgestellt – antippen zum Lösen':'Boden/Muster feststellen';
+  full.classList.toggle('on',planFullscreen);full.setAttribute('aria-pressed',planFullscreen);
+  full.innerHTML=planFullscreen?'✕<small>Schließen</small>':'⛶<small>Vollbild</small>';
+  pan.classList.toggle('on',panMode);pan.setAttribute('aria-pressed',panMode);
+}
+$('#lockBtn').onclick=()=>{
+  /* Wichtig: Schloss ist nur ein Schalter. Keine Neuberechnung und kein
+     Panel-Neuaufbau (Zuschnittliste!) – das hat große Projekte sekundenlang
+     blockiert. Nur Knopf, gesperrte Aktionen und Hinweis direkt umschalten. */
+  const locked=!P().patternLocked;
+  P().patternLocked=locked;
+  syncPlanTools();
+  document.querySelectorAll('[data-act="shuffle"],[data-act="startLine"],[data-act="best"]')
+    .forEach(b=>{b.disabled=locked});
+  const note=$('#lockNote');
+  if(note)note.style.display=locked?'':'none';
+  if(step===2)currentHint=locked?'🔒 Fest – Ziehen = Ansicht':HINTS[2];
+  toast(locked?'🔒 Boden festgestellt':'🔓 Boden offen');
+  saveSoon();
+};
+/* Nur Ansicht neu zeichnen (vorhandene Berechnung wiederverwenden),
+   mehrere Auslöser (fullscreenchange + Resize-Serie) zu einem Zeichnen
+   bündeln. */
+let planDrawQueued=false,planDrawFit=false;
+function schedulePlanDraw(fit){
+  if(fit)planDrawFit=true;
+  if(planDrawQueued)return;
+  planDrawQueued=true;
+  requestAnimationFrame(()=>{
+    planDrawQueued=false;
+    if(planDrawFit){planDrawFit=false;fitView()}
+    drawPlan(lastCalc);
+  });
+}
+/* Vollbild, bewusst simpel: Ein Tipp schaltet eine Klasse am body.
+   CSS blendet Kopf, Schritte, Panel und Weiter-Leiste aus, der Plan
+   nimmt den ganzen Platz der App ein. Keine Fullscreen-API (in der
+   Webinhalt-Ansicht nicht vorhanden bzw. antwortet nie – das war das
+   „Spinnen“), kein position:fixed (kann in Webviews scheitern).
+   Die Kopfzeile der umgebenden Ansicht kann keine Webseite ausblenden. */
+let fullBtnTaps=0,diagOpen=false,diagTimer=null,suppressFullClick=false;
+function setPlanFullscreen(on){
+  planFullscreen=on;
+  document.body.classList.toggle('plan-full-open',on);
+  syncPlanTools();renderChooser();
+  if(!on&&chooserState)renderPanel(lastCalc);
+  schedulePlanDraw(true);
+  toast(on?'Vollbild an – ✕ schließt':'Vollbild beendet');
+  updateDiag();
+}
+function toggleFullscreen(){setPlanFullscreen(!planFullscreen)}
+/* Diagnose: langer Druck (0,6 s) aufs Vollbild-Symbol zeigt Messwerte,
+   damit ein Screenshot vom Gerät zeigt, was wirklich passiert. */
+function updateDiag(){
+  const d=$('#diagBar');if(!d||!diagOpen)return;
+  const wrap=$('#planWrap'),r=wrap.getBoundingClientRect();
+  const cvr=$('#canvasWrap').getBoundingClientRect();
+  const vv=window.visualViewport;
+  const api=!!(wrap.requestFullscreen||wrap.webkitRequestFullscreen);
+  d.textContent=
+    'DIAGNOSE Vollbild: '+(planFullscreen?'AN':'AUS')+
+    ' · Klasse: '+(document.body.classList.contains('plan-full-open')?'ja':'nein')+
+    ' · Tipps auf Knopf: '+fullBtnTaps+'\n'+
+    'Fenster: '+innerWidth+'×'+innerHeight+
+    (vv?' · sichtbar: '+Math.round(vv.width)+'×'+Math.round(vv.height):'')+
+    ' · App-Höhe: '+(getComputedStyle(document.documentElement).getPropertyValue('--appH').trim()||'-')+'\n'+
+    'Plan: '+Math.round(r.width)+'×'+Math.round(r.height)+
+    ' bei '+Math.round(r.x)+','+Math.round(r.y)+
+    ' · Zeichenfläche: '+Math.round(cvr.width)+'×'+Math.round(cvr.height)+'\n'+
+    'Fullscreen-API vorhanden: '+(api?'ja':'NEIN')+
+    ' · DPR: '+(window.devicePixelRatio||1);
+}
+function toggleDiag(){
+  diagOpen=!diagOpen;
+  $('#diagBar').classList.toggle('open',diagOpen);
+  updateDiag();schedulePlanDraw(true);
+}
+(function(){
+  const btn=$('#fullBtn');
+  btn.addEventListener('pointerdown',()=>{
+    clearTimeout(diagTimer);
+    diagTimer=setTimeout(()=>{suppressFullClick=true;toggleDiag()},600);
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(ev=>
+    btn.addEventListener(ev,()=>clearTimeout(diagTimer)));
+  btn.addEventListener('click',()=>{
+    if(suppressFullClick){suppressFullClick=false;return}
+    fullBtnTaps++;toggleFullscreen();
+  });
+  window.addEventListener('resize',updateDiag);
+})();
+$('#zoomIn').onclick=()=>{view.scale=clamp(view.scale*1.25,0.05,8);drawPlan(lastCalc)};
+$('#zoomOut').onclick=()=>{view.scale=clamp(view.scale*0.8,0.05,8);drawPlan(lastCalc)};
+$('#fitBtn').onclick=()=>{fitView();drawPlan(lastCalc)};
+$('#panBtn').onclick=()=>{panMode=!panMode;syncPlanTools();
+  toast(panMode?'Plan verschieben: ziehen':'Verschieben aus')};
+function chooserHTML(){
+  if(!chooserState)return'';
+  return `<div class="chooserHead"><h3>${chooserState.title}</h3>
+      <button class="x" data-choice="-1" aria-label="Auswahl schließen">✕</button></div>
+    <div class="chooserGrid">${chooserState.items.map((it,i)=>
+      `<button data-choice="${i}">${it.label}</button>`).join('')}</div>
+    <button class="btn chooserCancel" data-choice="-1">Abbrechen</button>`;
+}
+function bindChooser(root){
+  if(!root)return;
+  root.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{
+    if(Date.now()<chooserGuardUntil)return;
+    const i=+b.dataset.choice,items=chooserState?chooserState.items:[];
+    closeChooser(false);
+    if(i>=0&&items[i])items[i].fn();else if(!planFullscreen)renderPanel(lastCalc);
+  });
+}
+function renderChooser(){
+  const c=$('#chooser');
+  c.innerHTML=chooserHTML();
+  c.classList.toggle('open',!!chooserState&&planFullscreen);
+  bindChooser(c);
+}
+function showChooser(title,items){
+  chooserState={title,items};
+  /* Kurz sperren: Der Tipp, der die Auswahl öffnet, darf nicht
+     gleich einen Knopf darin auslösen (Kompatibilitäts-Klick). */
+  chooserGuardUntil=planFullscreen?Date.now()+350:0;
+  renderChooser();
+  if(!planFullscreen){panelScrollTo=0;renderPanel(lastCalc)}
+}
+function closeChooser(rerender){
+  const had=!!chooserState;chooserState=null;renderChooser();
+  if(had&&rerender&&!planFullscreen)renderPanel(lastCalc);
+}
+function addOpening(type,wall,atCm){
+  pushUndo();const room=R(),t=OPEN_TYPES[type];
+  const wallLen=dist(room.poly[wall],room.poly[(wall+1)%room.poly.length]);
+  const o={id:uid(),type,wall,width:Math.min(t.w,Math.max(30,wallLen-10)),
+    offset:0,depth:t.depth||0,profile:!!t.profile,reveal:false};
+  o.offset=clamp(Math.round(atCm-o.width/2),0,Math.max(0,wallLen-o.width));
+  room.openings.push(o);sel={kind:'opening',id:o.id};
+  panelScrollTo='selEditor';save();refresh();toast(t.label+' eingesetzt');
+}
+function addObstacle(type,at){
+  pushUndo();const room=R(),t=OBS_TYPES[type];
+  const ob={id:uid(),type,x:Math.round(at[0]-t.w/2),y:Math.round(at[1]-t.h/2),
+    w:t.w,h:t.h,round:!!t.round};
+  room.obstacles.push(ob);sel={kind:'obstacle',id:ob.id};
+  panelScrollTo='selEditor';save();refresh();toast(t.label+' eingesetzt');
+}
+function finishDraw(){
+  if(drawPts.length<3){toast('Mindestens 3 Ecken antippen');return}
+  pushUndo();const room=R();
+  const bb=bbox(drawPts);
+  room.poly=drawPts.map(q=>[q[0]-bb.x0,q[1]-bb.y0]);
+  room.ox=bb.x0;room.oy=bb.y0;room.openings=[];room.obstacles=[];
+  drawMode=false;drawPts=[];sel=null;save();fitView();refresh();
+  toast('Grundriss übernommen');
+}
+
+/* ---------- Oberfläche ---------- */
+const STEPS=[['Raum','📐'],['Boden','🪵'],['Details','🚪'],['Ergebnis','🧾']];
+const HINTS={
+  1:'Ecken ziehen · Raum ziehen',
+  2:'Muster ziehen: Fugen / erste Reihe',
+  3:'Wand = Tür · Boden = Hindernis',
+  4:'Zuschnittliste unten abhaken',
+};
+function updateSum(calc){
+  calc=calc||computeAll();
+  $('#sumBar').innerHTML=
+    `<b>${fmt(calc.areaM2)} m²</b> · ${calc.planks} Dielen`+
+    (calc.packs?` · <b>${calc.packs} Pakete</b>`:'')+
+    (calc.warnings.length?` · ⚠️ ${calc.warnings.length}`:'');
+  return calc;
+}
+function refresh(repanel=true){
+  if(P().patternLocked===undefined)P().patternLocked=false;
+  $('#projName').textContent=P().name;$('#projName').title=P().name+' – antippen zum Umbenennen';
+  $('#steps').innerHTML=STEPS.map((s,i)=>
+    `<button data-step="${i+1}" class="${step===i+1?'on':''} ${step>i+1?'done':''}">
+     <span class="n">${step>i+1?'✓':i+1}</span>${s[0]}</button>`).join('');
+  document.querySelectorAll('#steps button').forEach(b=>b.onclick=()=>{
+    step=+b.dataset.step;drawMode=false;drawPts=[];chooserState=null;panelScrollTo=0;refresh();});
+  currentHint=drawMode?
+    'Ecken antippen, dann erste Ecke oder „Fertig“.':
+    (step===2&&P().patternLocked?'🔒 Fest – Ziehen = Ansicht':HINTS[step]);
+  if(Date.now()>=toastUntil){$('#hint').textContent=currentHint;$('#hint').title=currentHint}
+  syncPlanTools();renderChooser();
+  const calc=drawPlan();updateSum(calc);
+  if(repanel)renderPanel(calc);
+  $('#nextBar').innerHTML=
+    (step>1?`<button class="btn" id="backBtn">‹ ${STEPS[step-2][0]}</button>`:'')+
+    (step<4?`<button class="btn pri" id="nextBtn">Weiter: ${STEPS[step][0]} ›</button>`
+           :`<button class="btn teal" id="pdfBtn2">🧾 Bestellblatt</button>`);
+  const nb=$('#nextBtn');if(nb)nb.onclick=()=>{step++;chooserState=null;panelScrollTo=0;refresh()};
+  const bb=$('#backBtn');if(bb)bb.onclick=()=>{step--;chooserState=null;panelScrollTo=0;refresh()};
+  const pb=$('#pdfBtn2');if(pb)pb.onclick=printSheet;
+  syncUndoBtns();
+}
+function roomChips(){
+  return `<div class="roomChips">`+P().rooms.map(r=>
+    `<button data-room="${r.id}" class="${r.id===R().id?'on':''}">${r.name}</button>`).join('')+
+    `<button class="add" data-act="addRoom">＋ Raum</button></div>`;
+}
+function numField(label,val,act,stepAttr){
+  return `<div><label class="f">${label}</label>
+    <input class="inp" type="number" inputmode="decimal" value="${val}"
+     data-num="${act}" ${stepAttr||''}></div>`;
+}
+const TEMPLATES={
+  rect:{label:'⬜ Rechteck',poly:W=>[[0,0],[W,0],[W,350],[0,350]]},
+  lform:{label:'⌐ L-Form',poly:W=>[[0,0],[W,0],[W,200],[W*0.55,200],[W*0.55,420],[0,420]]},
+  uform:{label:'⊓ U-Form',poly:W=>[[0,0],[W,0],[W,420],[W*0.68,420],[W*0.68,200],[W*0.32,200],[W*0.32,420],[0,420]]},
+  tform:{label:'⊤ T-Form',poly:W=>[[0,0],[W,0],[W,220],[W*0.68,220],[W*0.68,460],[W*0.32,460],[W*0.32,220],[0,220]]},
+  bay:{label:'🏠 Erker',poly:W=>[[0,60],[W*0.25,60],[W*0.35,0],[W*0.65,0],[W*0.75,60],[W,60],[W,400],[0,400]]},
+  slant:{label:'📐 Schräge Wand',poly:W=>[[0,0],[W,0],[W*0.8,380],[0,380]]},
+  niche:{label:'🧱 Mit Nische',poly:W=>[[0,0],[W,0],[W,350],[0,350]],niche:true},
+  column:{label:'⬛ Mit Säule',poly:W=>[[0,0],[W,0],[W,350],[0,350]],column:true},
+};
+function renderPanel(calc){
+  calc=calc||computeAll();
+  const panel=$('#panel'),room=R(),f=floorOf(room),bb=bbox(room.poly);
+  const keepScroll=panel.scrollTop;
+  const W=Math.round(bb.x1-bb.x0),H=Math.round(bb.y1-bb.y0);
+  let h='';
+  if(step===1){
+    h=`<h2>1 · Raum</h2><p class="sub">Maße eintippen oder Form wählen – fertig. Ecken kannst du im Plan ziehen.</p>
+    ${roomChips()}
+    <div class="card"><h3>Maße von „${room.name}“</h3>
+      <div class="grid2">
+        ${numField('Breite (cm)',W,'roomW')}
+        ${numField('Länge (cm)',H,'roomH')}
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input class="inp" style="flex:1" value="${room.name}" data-txt="roomName" aria-label="Raumname">
+        ${P().rooms.length>1?'<button class="btn danger" data-act="delRoom">Raum löschen</button>':''}
+      </div>
+    </div>
+    <div class="card" id="drawCard"><h3>Form wählen</h3>
+      <div class="gridTpl">${Object.entries(TEMPLATES).map(([k,t])=>
+        `<button class="chip" data-tpl="${k}">${t.label}</button>`).join('')}</div>
+      <button class="btn big" data-act="draw" style="margin-top:10px">
+        ${drawMode?'✋ Zeichnen läuft …':'✏️ Grundriss selbst zeichnen'}</button>
+      ${drawMode?`<div class="row" style="margin-top:8px">
+        <button class="btn pri" data-act="drawDone" style="flex:1">✓ Fertig (${drawPts.length} Ecken)</button>
+        <button class="btn" data-act="drawCancel">Abbrechen</button></div>`:''}
+      <p class="note" style="margin-top:10px">Wandlängen: ${room.poly.map((a,i)=>
+        fmt(dist(a,room.poly[(i+1)%room.poly.length])/100)+' m').join(' · ')}</p>
+    </div>
+    <div class="card"><h3>Mehrere Räume</h3>
+      <p class="note">„＋ Raum“ oben legt einen weiteren Raum daneben. Durchgang oder fließenden Übergang legst du in Schritt 3 an der Wand an. Reststücke werden raumübergreifend weiterverwendet.</p>
+    </div>`;
+  }
+  if(step===2){
+    const own=!!room.floor,locked=!!P().patternLocked;
+    h=`<h2>2 · Boden</h2><p class="sub">Format und Verband wählen. Muster im Plan ziehen, bis es passt.</p>
+    ${roomChips()}
+    <div class="card"><h3>Dielenformat (cm)</h3>
+      <div class="grid3">${PRESETS.map(p=>
+        `<button class="chip ${f.plankL===p[0]&&f.plankW===p[1]?'on':''}" data-preset="${p[0]}x${p[1]}">
+         ${String(p[0]).replace('.',',')} × ${String(p[1]).replace('.',',')}</button>`).join('')}</div>
+      <div class="grid2" style="margin-top:10px">
+        ${numField('Länge (cm)',f.plankL,'plankL','step="0.5"')}
+        ${numField('Breite (cm)',f.plankW,'plankW','step="0.5"')}
+      </div>
+      ${P().rooms.length>1?`<label class="switch"><input type="checkbox" data-chk="ownFloor" ${own?'checked':''}>
+        Eigener Boden nur für „${room.name}“ (Richtung/Format je Raum)</label>`:''}
+    </div>
+    <div class="card"><h3>Richtung</h3><div class="grid3">
+      ${[['laengs','↔️ Längs'],['quer','↕️ Quer'],['diag','↗️ Diagonal']].map(([k,l])=>
+        `<button class="chip ${f.dir===k?'on':''}" data-dir="${k}">${l}</button>`).join('')}
+    </div></div>
+    <div class="card"><h3>Verband</h3><div class="grid2">
+      ${[['wildRest','Wilder Verband','Reststücke wiederverwenden'],
+         ['wildRand','Wilder Verband','Zufall, trotzdem Rest-Pool'],
+         ['half','Halber Versatz','Fugen in der Mitte'],
+         ['third','Drittel-Versatz','ruhiges Bild']].map(([k,l,s])=>
+        `<button class="chip ${f.pat===k?'on':''}" data-pat="${k}">${l}<small>${s}</small></button>`).join('')}
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" data-act="shuffle" style="flex:1" ${locked?'disabled':''}>🎲 Neu würfeln</button>
+      <button class="btn" data-act="startLine" style="flex:1" ${locked?'disabled':''}>📍 Startlinie an Türmitte</button>
+    </div>
+    <button class="btn pri big" data-act="best" style="margin-top:10px" ${locked?'disabled':''}>✨ Beste Lösung suchen (wenigste Dielen)</button>
+    <p class="note" id="lockNote" style="margin-top:8px;${locked?'':'display:none'}">🔒 Boden ist festgestellt. Schloss in der Werkzeugleiste öffnen, um Muster, Startlinie oder beste Lösung zu ändern.</p>
+    <p class="note" style="margin-top:8px">Fischgrät ist bewusst nicht dabei: Ohne echte Stückliste wäre die Menge geraten. Lieber ehrlich als hübsch.</p>
+    </div>
+    <div class="card"><details><summary>⚙️ Feineinstellung</summary>
+      <div class="grid2" style="margin-top:8px">
+        ${numField('Wandabstand (mm)',f.gapMm,'gapMm')}
+        ${numField('Mindestversatz (cm)',f.minStagger,'minStagger')}
+        ${numField('Mindest-Endstück (cm)',f.minEnd,'minEnd')}
+        ${numField('Randreihe mind. (cm)',f.minRow,'minRow')}
+      </div></details></div>`;
+  }
+  if(step===3){
+    h=`<h2>3 · Türen &amp; Hindernisse</h2>
+    <p class="sub">Einfach in den Plan tippen: <b>Wand</b> = Tür, Fenster, Durchgang, Nische. <b>Boden</b> = Kamin, Säule, Schrank … Ziehen verschiebt.</p>
+    ${roomChips()}
+    <div class="card"><h3>Im Raum „${room.name}“</h3>
+      ${room.openings.length||room.obstacles.length?'':'<p class="note">Noch nichts eingetragen. Tipp in den Plan!</p>'}
+      ${room.openings.map(o=>`<div class="row" style="margin-bottom:8px">
+        <button class="btn" style="flex:1;text-align:left" data-selopen="${o.id}">
+          ${OPEN_TYPES[o.type].label} · ${Math.round(o.width)} cm</button>
+        <button class="btn danger" data-delopen="${o.id}">🗑</button></div>`).join('')}
+      ${room.obstacles.map(ob=>`<div class="row" style="margin-bottom:8px">
+        <button class="btn" style="flex:1;text-align:left" data-selobs="${ob.id}">
+          ${OBS_TYPES[ob.type].label} · ${Math.round(ob.w)}×${Math.round(ob.h)} cm</button>
+        <button class="btn danger" data-delobs="${ob.id}">🗑</button></div>`).join('')}
+    </div>
+    ${selEditor()}`;
+  }
+  if(step===4){
+    const o=P().order;
+    h=`<h2>4 · Ergebnis &amp; Bestellung</h2>
+    <p class="sub">Reststücke sind eingerechnet – die Dielenzahl ist die echte, nicht Fläche ÷ Diele.</p>
+    ${calc.warnings.length?calc.warnings.map(w=>
+      `<div class="warn">⚠️ <b>${w.room}:</b> ${w.text}
+       ${w.fix?`<br><button class="btn" data-fix="${w.fix}">✨ Automatisch korrigieren</button>`:''}</div>`).join('')
+      :'<div class="ok">✅ Keine Warnungen – Randreihen, Endstücke und Versatz sind in Ordnung.</div>'}
+    <div class="card"><h3>Mengen</h3>
+      <div class="kv"><span>Verlegefläche</span><b>${fmt(calc.areaM2)} m²</b></div>
+      <div class="kv"><span>Dielen nötig (mit Rest-Pool)</span><b>${calc.planks} Stück</b></div>
+      <div class="kv"><span>Mit ${o.reserve} % Reserve</span><b>${calc.planksReserve} Stück · ${fmt(calc.needArea)} m²</b></div>
+      ${calc.packs?`<div class="kv total"><span>Bestellen</span><b>${calc.packs} Pakete</b></div>`:''}
+      ${calc.price?`<div class="kv total"><span>Preis ca.</span><b>${fmt(calc.price)} €</b></div>`:''}
+      <div class="kv"><span>Sockelleisten (inkl. ${o.skirtWaste} % Verschnitt)</span><b>${fmt(calc.skirtM,1)} m</b></div>
+      <div class="kv"><span>Übergangsprofile (${calc.profileCount}×)</span><b>${fmt(calc.profileM)} m</b></div>
+      ${o.underlay?`<div class="kv"><span>Unterlage / Trittschall</span><b>${fmt(calc.underlayM2)} m²</b></div>`:''}
+      <p class="note" style="margin-top:8px">Bei Hindernissen und schrägen Wänden ist die Stückzahl eine gute Näherung – Zuschnitte um Hindernisse bitte vor Ort prüfen. Sockelleisten: Umfang minus Türöffnungen, Nischenwände eingerechnet.</p>
+    </div>
+    <div class="card"><h3>Bestell-Einstellungen</h3>
+      <div class="grid2">
+        ${numField('Reserve (%)',o.reserve,'reserve')}
+        ${numField('m² je Paket',o.packArea,'packArea','step="0.01"')}
+        ${numField('Dielen je Paket (0 = egal)',o.packPlanks,'packPlanks')}
+        ${numField('Preis je Paket (€)',o.pricePack,'pricePack','step="0.01"')}
+        ${numField('oder Preis je m² (€)',o.priceM2,'priceM2','step="0.01"')}
+        ${numField('Sockelleisten-Verschnitt (%)',o.skirtWaste,'skirtWaste')}
+      </div>
+      <label class="switch"><input type="checkbox" data-chk="underlay" ${o.underlay?'checked':''}>
+        Unterlage / Trittschall mitrechnen</label>
+    </div>
+    <div class="card"><h3>Weitergeben</h3>
+      <div class="row">
+        <button class="btn teal" data-act="pdf" style="flex:1">🧾 Bestellblatt / PDF</button>
+        <button class="btn" data-act="share" style="flex:1">📤 Teilen</button>
+      </div>
+    </div>
+    <div class="card"><h3>✂️ Zuschnittliste</h3>
+      <p class="note">Reihe für Reihe, Längen in cm. „Rest“ = Stück kommt aus dem Reststück-Pool, keine neue Diele. Abhaken wird gespeichert.</p>
+      ${cutList(calc)}
+    </div>`;
+  }
+  if(chooserState&&!planFullscreen)
+    h=`<div class="card chooserCard">${chooserHTML()}</div>`+h;
+  panel.innerHTML=h;
+  bindPanel(calc);bindChooser(panel);
+  if(panelScrollTo!==null){
+    if(typeof panelScrollTo==='number')panel.scrollTop=panelScrollTo;
+    else{const el=document.getElementById(panelScrollTo);
+      if(el)panel.scrollTop=Math.max(0,el.offsetTop-8)}
+    panelScrollTo=null;
+  }else panel.scrollTop=keepScroll;
+}
+function selEditor(){
+  const room=R();if(!sel)return'';
+  if(sel.kind==='opening'){
+    const o=room.openings.find(x=>x.id===sel.id);if(!o)return'';
+    const og=openingGeom(room,o);
+    return `<div class="card" id="selEditor"><h3>${OPEN_TYPES[o.type].label} bearbeiten</h3>
+      <div class="grid2">
+        ${numField('Breite (cm)',Math.round(o.width),'openW')}
+        ${numField('Abstand ab Wandecke (cm)',Math.round(o.offset),'openOff')}
+        ${(o.type.startsWith('niche')||o.reveal)?numField('Tiefe (cm)',Math.round(o.depth||0),'openDepth'):''}
+      </div>
+      <label class="switch"><input type="checkbox" data-chk="openProfile" ${o.profile?'checked':''}>
+        Übergangsprofil hier (aus = fließender Übergang)</label>
+      ${o.type==='door'||o.type==='double'||o.type==='balcony'||o.type==='passage'?
+        `<label class="switch"><input type="checkbox" data-chk="openReveal" ${o.reveal?'checked':''}>
+        Türleibung mit belegen</label>`:''}
+      <p class="note">Wandlänge ${fmt(og.L/100)} m · im Plan ziehen zum Verschieben</p>
+      <button class="btn danger big" data-act="delSel">Entfernen</button></div>`;
+  }
+  const ob=room.obstacles.find(x=>x.id===sel.id);if(!ob)return'';
+  const bb=bbox(room.poly);
+  return `<div class="card" id="selEditor"><h3>${OBS_TYPES[ob.type].label} bearbeiten</h3>
+    <div class="grid2">
+      ${numField('Breite (cm)',Math.round(ob.w),'obsW')}
+      ${numField('Tiefe (cm)',Math.round(ob.h),'obsH')}
+      ${numField('Abstand links (cm)',Math.round(ob.x-bb.x0),'obsX')}
+      ${numField('Abstand oben (cm)',Math.round(ob.y-bb.y0),'obsY')}
+    </div>
+    <p class="note">Im Plan ziehen · roter Griff unten rechts = Größe</p>
+    <button class="btn danger big" data-act="delSel">Entfernen</button></div>`;
+}
+function cutList(calc){
+  return P().rooms.map(room=>{
+    const lay=calc.perRoom[room.id];
+    return `<h4 style="margin:14px 0 4px">${room.name}</h4>`+lay.rows.map(row=>{
+      if(!row.pieces.length)return'';
+      return `<div class="cutRow"><div class="rh">Reihe ${row.idx+1} · ${fmt(row.width,1)} cm breit</div>
+      <div class="cutPieces">${row.pieces.map((pc,pi)=>{
+        const key=`${room.id}-${row.idx}-${pi}-${Math.round(pc.len)}`;
+        const done=!!P().checks[key];
+        return `<label class="piece ${done?'done':''}">
+          <input type="checkbox" data-cut="${key}" ${done?'checked':''}>
+          ${fmt(pc.len,1)}${pc.src==='Rest'?' <span class="rest">Rest</span>':''}</label>`}).join('')}
+      </div></div>`}).join('');
+  }).join('');
+}
+function bindPanel(calc){
+  const panel=$('#panel');
+  panel.querySelectorAll('[data-room]').forEach(b=>b.onclick=()=>{
+    P().activeRoom=b.dataset.room;sel=null;save();refresh();});
+  panel.querySelectorAll('[data-tpl]').forEach(b=>b.onclick=()=>applyTemplate(b.dataset.tpl));
+  panel.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
+    pushUndo();const[l,w]=b.dataset.preset.split('x').map(Number);
+    const f=floorOf(R());f.plankL=l;f.plankW=w;save();refresh();});
+  panel.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>{
+    pushUndo();floorOf(R()).dir=b.dataset.dir;R().firstRow=null;save();refresh();});
+  panel.querySelectorAll('[data-pat]').forEach(b=>b.onclick=()=>{
+    pushUndo();floorOf(R()).pat=b.dataset.pat;save();refresh();});
+  panel.querySelectorAll('[data-selopen]').forEach(b=>b.onclick=()=>{
+    sel={kind:'opening',id:b.dataset.selopen};panelScrollTo='selEditor';refresh();});
+  panel.querySelectorAll('[data-selobs]').forEach(b=>b.onclick=()=>{
+    sel={kind:'obstacle',id:b.dataset.selobs};panelScrollTo='selEditor';refresh();});
+  panel.querySelectorAll('[data-delopen]').forEach(b=>b.onclick=()=>{
+    pushUndo();R().openings=R().openings.filter(o=>o.id!==b.dataset.delopen);
+    if(sel&&sel.id===b.dataset.delopen)sel=null;save();refresh();});
+  panel.querySelectorAll('[data-delobs]').forEach(b=>b.onclick=()=>{
+    pushUndo();R().obstacles=R().obstacles.filter(o=>o.id!==b.dataset.delobs);
+    if(sel&&sel.id===b.dataset.delobs)sel=null;save();refresh();});
+  panel.querySelectorAll('[data-fix]').forEach(b=>b.onclick=()=>applyBest());
+  panel.querySelectorAll('[data-cut]').forEach(c=>c.onchange=()=>{
+    P().checks[c.dataset.cut]=c.checked;save();
+    c.closest('.piece').classList.toggle('done',c.checked);});
+  panel.querySelectorAll('[data-num]').forEach(inp=>inp.onchange=()=>{
+    const v=parseFloat(String(inp.value).replace(',','.'));
+    if(!isFinite(v))return;pushUndo();applyNum(inp.dataset.num,v);save();refresh();});
+  panel.querySelectorAll('[data-txt]').forEach(inp=>inp.onchange=()=>{
+    pushUndo();R().name=inp.value.trim()||R().name;save();refresh();});
+  panel.querySelectorAll('[data-chk]').forEach(c=>c.onchange=()=>{
+    pushUndo();applyChk(c.dataset.chk,c.checked);save();refresh();});
+  panel.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>applyAct(b.dataset.act));
+}
+function applyNum(act,v){
+  const room=R(),f=floorOf(room),o=P().order,bb=bbox(room.poly);
+  const scalePoly=(sx,sy)=>{room.poly=room.poly.map(q=>
+    [bb.x0+(q[0]-bb.x0)*sx,bb.y0+(q[1]-bb.y0)*sy])};
+  switch(act){
+    case'roomW':if(v>30)scalePoly(v/(bb.x1-bb.x0),1);break;
+    case'roomH':if(v>30)scalePoly(1,v/(bb.y1-bb.y0));break;
+    case'plankL':f.plankL=clamp(v,20,400);break;
+    case'plankW':f.plankW=clamp(v,5,100);room.firstRow=null;break;
+    case'gapMm':f.gapMm=clamp(v,0,30);break;
+    case'minStagger':f.minStagger=clamp(v,0,200);break;
+    case'minEnd':f.minEnd=clamp(v,5,200);break;
+    case'minRow':f.minRow=clamp(v,1,50);room.firstRow=null;break;
+    case'reserve':o.reserve=clamp(v,0,50);break;
+    case'packArea':o.packArea=Math.max(0,v);break;
+    case'packPlanks':o.packPlanks=Math.max(0,Math.round(v));break;
+    case'pricePack':o.pricePack=Math.max(0,v);break;
+    case'priceM2':o.priceM2=Math.max(0,v);break;
+    case'skirtWaste':o.skirtWaste=clamp(v,0,50);break;
+    case'openW':case'openOff':case'openDepth':{
+      const op=room.openings.find(x=>sel&&x.id===sel.id);if(!op)break;
+      const og=openingGeom(room,op);
+      if(act==='openW')op.width=clamp(v,20,og.L);
+      if(act==='openOff')op.offset=clamp(v,0,Math.max(0,og.L-op.width));
+      if(act==='openDepth')op.depth=clamp(v,0,200);
+      break}
+    case'obsW':case'obsH':case'obsX':case'obsY':{
+      const ob=room.obstacles.find(x=>sel&&x.id===sel.id);if(!ob)break;
+      if(act==='obsW'){ob.w=clamp(v,5,1000);if(ob.round)ob.h=ob.w}
+      if(act==='obsH'){ob.h=clamp(v,5,1000);if(ob.round)ob.w=ob.h}
+      if(act==='obsX')ob.x=bb.x0+v;
+      if(act==='obsY')ob.y=bb.y0+v;
+      break}
+  }
+}
+function applyChk(act,on){
+  const room=R();
+  if(act==='ownFloor'){room.floor=on?{...P().floor}:null;return}
+  if(act==='underlay'){P().order.underlay=on;return}
+  const op=room.openings.find(x=>sel&&x.id===sel.id);if(!op)return;
+  if(act==='openProfile')op.profile=on;
+  if(act==='openReveal'){op.reveal=on;if(on&&!op.depth)op.depth=15}
+}
+function applyTemplate(key){
+  pushUndo();const room=R(),t=TEMPLATES[key],bb=bbox(room.poly);
+  const W=bb.x1-bb.x0;
+  room.poly=t.poly(W);room.openings=[];room.obstacles=[];sel=null;room.firstRow=null;
+  if(t.niche)room.openings.push({id:uid(),type:'niche',wall:0,width:120,
+    offset:Math.max(0,W/2-60),depth:40,profile:false,reveal:false});
+  if(t.column)room.obstacles.push({id:uid(),type:'col',x:W/2-20,y:155,w:40,h:40,round:false});
+  save();fitView();refresh();toast(t.label+' übernommen – Maße oben anpassen');
+}
+function applyBest(){
+  if(P().patternLocked){toast('🔒 Boden ist festgestellt – erst Schloss öffnen');return}
+  const room=R(),{best,cur}=bestLayout(room);
+  if(best.lay.newPlanks>cur.newPlanks){
+    toast(`Keine bessere Lösung: aktuell ${cur.newPlanks} Dielen ist schon das Minimum`);return}
+  pushUndo();room.offX=best.offX;room.firstRow=best.firstRow;save();refresh();
+  toast(best.lay.newPlanks<cur.newPlanks?
+    `Beste Lösung: ${best.lay.newPlanks} statt ${cur.newPlanks} Dielen 🎉`:
+    `Beste Lösung eingestellt: ${best.lay.newPlanks} Dielen, Fugen optimal`);
+}
+function applyAct(act){
+  const room=R();
+  if(P().patternLocked&&['shuffle','best','startLine'].includes(act)){
+    toast('🔒 Boden ist festgestellt – erst Schloss öffnen');return}
+  if(act==='addRoom'){
+    pushUndo();
+    let maxX=-1e9;for(const r of P().rooms){const b=bbox(r.poly);maxX=Math.max(maxX,b.x1+r.ox)}
+    const nr=newRoom('Raum '+(P().rooms.length+1));
+    nr.ox=maxX+40;P().rooms.push(nr);P().activeRoom=nr.id;sel=null;
+    save();fitView();refresh();toast('Neuer Raum – Maße eintippen');return;
+  }
+  if(act==='delRoom'){
+    if(!confirm(`Raum „${room.name}“ wirklich löschen?`))return;
+    pushUndo();P().rooms=P().rooms.filter(r=>r.id!==room.id);
+    P().activeRoom=P().rooms[0].id;sel=null;save();fitView();refresh();return;
+  }
+  if(act==='draw'){drawMode=true;drawPts=[];panelScrollTo='drawCard';refresh();return}
+  if(act==='drawDone'){finishDraw();return}
+  if(act==='drawCancel'){drawMode=false;drawPts=[];refresh();return}
+  if(act==='shuffle'){pushUndo();floorOf(room).seed=Math.floor(Math.random()*9999);
+    save();refresh();return}
+  if(act==='best'){applyBest();return}
+  if(act==='startLine'){
+    const door=room.openings.find(o=>OPEN_TYPES[o.type].floor);
+    if(!door){toast('Erst in Schritt 3 eine Tür oder einen Durchgang anlegen');step=3;refresh();return}
+    pushUndo();const f=floorOf(room),og=openingGeom(room,door);
+    const ins=insetPoly(room.poly,f.gapMm/10);
+    const bbUV=bbox(ins.map(p=>toUV(p,f.dir)));
+    const doorU=toUV(og.center,f.dir)[0];
+    room.offX=((-(doorU-bbUV.x0))%f.plankL+f.plankL)%f.plankL;
+    room.startLine=true;save();refresh();
+    toast('Startlinie an Türmitte');return;
+  }
+  if(act==='delSel'){
+    pushUndo();
+    if(sel.kind==='opening')room.openings=room.openings.filter(o=>o.id!==sel.id);
+    else room.obstacles=room.obstacles.filter(o=>o.id!==sel.id);
+    sel=null;save();refresh();return;
+  }
+  if(act==='pdf'){printSheet();return}
+  if(act==='share'){shareOrder();return}
+}
+/* ---------- Bestellblatt, Teilen, Sicherung ---------- */
+function orderText(calc){
+  const o=P().order;
+  const lines=[`Vinyl-Bestellung: ${P().name}`,
+    `Verlegefläche: ${fmt(calc.areaM2)} m²`,
+    `Dielen nötig: ${calc.planks} Stück, mit ${o.reserve} % Reserve: ${calc.planksReserve} Stück (${fmt(calc.needArea)} m²)`];
+  if(calc.packs)lines.push(`Bestellen: ${calc.packs} Pakete`);
+  if(calc.price)lines.push(`Preis ca.: ${fmt(calc.price)} €`);
+  lines.push(`Sockelleisten: ${fmt(calc.skirtM,1)} m`,
+    `Übergangsprofile: ${calc.profileCount}×, gesamt ${fmt(calc.profileM)} m`);
+  if(o.underlay)lines.push(`Unterlage: ${fmt(calc.underlayM2)} m²`);
+  lines.push('Räume: '+P().rooms.map(r=>{const b=bbox(r.poly);
+    return `${r.name} ${fmt((b.x1-bb0(b))/100)}×${fmt((b.y1-b.y0)/100)} m`}).join(', '));
+  function bb0(b){return b.x0}
+  return lines.join('\n');
+}
+function printSheet(){
+  const calc=computeAll(),o=P().order;
+  fitView();drawPlan(calc);
+  const img=cv.toDataURL('image/png');
+  $('#printSheet').innerHTML=`<h1>🪵 ${P().name} – Bestellblatt</h1>
+    <div>Vinyl-Verlegeplaner · ${new Date().toLocaleDateString('de-DE')}</div>
+    <img src="${img}">
+    <table>
+      <tr><td>Verlegefläche</td><td>${fmt(calc.areaM2)} m²</td></tr>
+      <tr><td>Dielen nötig (Reststücke eingerechnet)</td><td>${calc.planks} Stück</td></tr>
+      <tr><td>Mit ${o.reserve} % Reserve</td><td>${calc.planksReserve} Stück · ${fmt(calc.needArea)} m²</td></tr>
+      ${calc.packs?`<tr><td>Bestellen</td><td>${calc.packs} Pakete</td></tr>`:''}
+      ${calc.price?`<tr><td>Preis ca.</td><td>${fmt(calc.price)} €</td></tr>`:''}
+      <tr><td>Sockelleisten</td><td>${fmt(calc.skirtM,1)} m</td></tr>
+      <tr><td>Übergangsprofile</td><td>${calc.profileCount}× · ${fmt(calc.profileM)} m</td></tr>
+      ${o.underlay?`<tr><td>Unterlage / Trittschall</td><td>${fmt(calc.underlayM2)} m²</td></tr>`:''}
+      ${P().rooms.map(r=>{const b=bbox(r.poly);
+        return `<tr><td>${r.name}</td><td>${fmt((b.x1-b.x0)/100)} × ${fmt((b.y1-b.y0)/100)} m</td></tr>`}).join('')}
+    </table>
+    <p>Plan maßstabsgetreu zueinander; Maße stehen an den Räumen. Stückzahl bei Hindernissen/schrägen Wänden als Näherung prüfen.</p>`;
+  window.print();
+}
+async function shareOrder(){
+  const text=orderText(computeAll());
+  if(navigator.share){try{await navigator.share({title:P().name,text});return}catch(e){}}
+  try{await navigator.clipboard.writeText(text);toast('Bestellung kopiert – einfach einfügen')}
+  catch(e){toast('Teilen geht hier nicht – Bestellblatt/PDF nutzen')}
+}
+function download(name,text,type){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([text],{type:type||'application/json'}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+$('#projName').onclick=()=>{
+  const name=prompt('Projektname:',P().name);
+  if(name&&name.trim()){pushUndo();P().name=name.trim();save();refresh()}
+};
+$('#menuBtn').onclick=()=>{
+  const m=$('#menuModal');
+  $('#menuSheet').innerHTML=`<div class="modalHead"><h2>☰ Projekte &amp; Sicherung</h2><button class="x" id="menuX" aria-label="Menü schließen">✕</button></div>
+    ${Object.values(DB.projects).map(p=>`<div class="projRow">
+      <button class="nm" data-proj="${p.id}">${p.id===DB.active?'●':'○'} ${p.name}
+        <small style="color:var(--mut);font-weight:400">· ${p.rooms.length} Raum/Räume</small></button>
+      <button class="btn" data-dup="${p.id}">Kopie</button>
+      ${Object.keys(DB.projects).length>1?`<button class="btn danger" data-delp="${p.id}">🗑</button>`:''}
+    </div>`).join('')}
+    <button class="btn pri big" id="newProj" style="margin-top:14px">＋ Neues Projekt</button>
+    <div class="grid2" style="margin-top:10px">
+      <button class="btn" id="exportBtn">⬇️ Backup sichern</button>
+      <button class="btn" id="importBtn">⬆️ Backup laden</button>
+    </div>
+    <p class="note" style="margin-top:12px">Alles wird automatisch auf diesem Gerät gespeichert.
+    Backup als Datei sichert alle Projekte – z. B. vor Handywechsel. App über „Zum Startbildschirm hinzufügen“ installieren, dann läuft sie auch ohne Netz.</p>
+    <button class="btn big" id="menuClose" style="margin-top:8px">Schließen</button>`;
+  m.classList.add('open');
+  const close=()=>m.classList.remove('open');
+  $('#menuClose').onclick=close;$('#menuX').onclick=close;
+  m.onclick=e=>{if(e.target===m)close()};
+  $('#menuSheet').querySelectorAll('[data-proj]').forEach(b=>b.onclick=()=>{
+    DB.active=b.dataset.proj;sel=null;step=1;save();close();fitView();refresh();});
+  $('#menuSheet').querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>{
+    pushUndo();const src=DB.projects[b.dataset.dup];
+    const copy=JSON.parse(JSON.stringify(src));copy.id=uid();copy.name=src.name+' (Kopie)';
+    DB.projects[copy.id]=copy;save();$('#menuBtn').onclick();toast('Kopie angelegt');});
+  $('#menuSheet').querySelectorAll('[data-delp]').forEach(b=>b.onclick=()=>{
+    const p=DB.projects[b.dataset.delp];
+    if(!confirm(`Projekt „${p.name}“ wirklich löschen?`))return;
+    pushUndo();delete DB.projects[p.id];
+    if(DB.active===p.id)DB.active=Object.keys(DB.projects)[0];
+    save();close();fitView();refresh();});
+  $('#newProj').onclick=()=>{
+    const name=prompt('Name fürs neue Projekt:','Neues Projekt');if(name===null)return;
+    pushUndo();const p=newProject(name.trim()||'Neues Projekt');
+    DB.projects[p.id]=p;DB.active=p.id;sel=null;step=1;save();close();fitView();refresh();};
+  $('#exportBtn').onclick=()=>{
+    download('vinyl-planer-backup.json',JSON.stringify(DB,null,1));
+    toast('Backup heruntergeladen')};
+  $('#importBtn').onclick=()=>$('#importFile').click();
+};
+$('#importFile').onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  (file.text?file.text():new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsText(file)})).then(txt=>{
+    try{const data=JSON.parse(txt);
+      if(!data.projects||!data.active||!data.projects[data.active])throw new Error('falsch');
+      pushUndo();DB=data;sel=null;step=1;save();
+      $('#menuModal').classList.remove('open');fitView();refresh();
+      toast('Backup geladen ✅');
+    }catch(err){toast('Datei ist kein gültiges Backup')}
+  });
+  e.target.value='';
+};
+/* ---------- Start ---------- */
+let resizeT;window.addEventListener('resize',()=>{clearTimeout(resizeT);
+  resizeT=setTimeout(()=>schedulePlanDraw(false),80)});
+try{
+  if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0)
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+}catch(e){}
+try{
+  fitView();refresh();save();
+  window.__vpStarted=true;clearTimeout(window.__vpWatchdog);
+  const be=document.getElementById('bootError');if(be)be.remove();
+  if(!store.ok)setTimeout(()=>toast('Hinweis: Hier kann nichts dauerhaft gespeichert werden – fürs Speichern in Chrome öffnen'),400);
+}catch(e){
+  if(window.__vpShowError)window.__vpShowError(e&&e.message);
+  /* Zweiter Versuch mit frischem Projekt, falls gespeicherte Daten kaputt sind */
+  try{const p=newProject('Projekt 1');DB={projects:{[p.id]:p},active:p.id};
+    fitView();refresh();window.__vpStarted=true;clearTimeout(window.__vpWatchdog);
+    const be=document.getElementById('bootError');if(be)be.remove();
+    toast('Gespeicherte Daten waren beschädigt – neues Projekt angelegt');
+  }catch(e2){if(window.__vpShowError)window.__vpShowError(e2&&e2.message)}
+}
+/* Test-Haken */
+window.__VP={get DB(){return DB},set DB(v){DB=v},computeAll,layoutRoom,bestLayout,
+  roomArea,roomPerimeter,newProject,newRoom,refresh,fitView,showChooser,closeChooser,
+  get step(){return step},get chooserOpen(){return!!chooserState},
+  get planFullscreen(){return planFullscreen},get view(){return view},
+  setStep(s){step=s;chooserState=null;panelScrollTo=0;refresh()}};
+</script>
+</body>
+</html>
