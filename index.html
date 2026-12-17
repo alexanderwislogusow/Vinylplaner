@@ -106,6 +106,16 @@ body.plan-full-open #chooser.open{display:block;position:absolute;left:8px;right
 .chooserGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
 .chooserGrid button{min-height:50px;border-radius:12px;border:1px solid var(--line);background:var(--chip);
   font-weight:650;font-size:14.5px;padding:6px;overflow-wrap:anywhere}
+.chooserGrid button.primaryChoice{background:#fdf3e3;border:2px solid var(--acc);font-size:15.5px}
+.chooserRare{margin-top:8px}
+.chooserRare summary{min-height:48px}
+.quickGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.quickGrid .btn{min-height:56px;padding:6px 4px;font-size:15px}
+.quickGrid .btn small{display:block;font-size:11.5px;font-weight:500;color:var(--mut);margin-top:2px}
+.quickGrid .btn.pri small{color:#fff}
+.rangeRow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;min-height:52px;font-weight:600}
+.rangeRow input[type=range]{width:100%;height:40px;accent-color:var(--acc)}
+.materialTotal{font-size:17px;font-weight:800}
 .chooserCancel{width:100%;margin-top:9px;background:#fff;box-shadow:0 -6px 14px rgba(255,253,248,.92)}
 /* Vollbild, so simpel wie möglich: Eine Klasse am body blendet alles
    außer Plan + Werkzeugleiste aus. Kein position:fixed (kann in
@@ -262,6 +272,7 @@ details summary{min-height:52px;display:flex;align-items:center;font-weight:700;
 <div class="modal" id="menuModal"><div class="sheet" id="menuSheet"></div></div>
 <div id="printSheet"></div>
 <input type="file" id="importFile" accept=".json,application/json" style="display:none">
+<input type="file" id="photoFile" accept="image/*" style="display:none">
 <script>
 'use strict';
 /* ============ Vinyl-Verlegeplaner (Neubau) ============
@@ -286,6 +297,7 @@ const OPEN_TYPES={
   nicheNo:{label:'🧱 Nische ohne Boden',floor:false,profile:false,skirt:false,w:120,depth:40},
 };
 const OBS_TYPES={
+  partition:{label:'🧱 Trennwand',w:120,h:12},
   chim:{label:'🔥 Kamin / Ofen',w:90,h:60},
   col:{label:'⬛ Säule eckig',w:40,h:40},
   colR:{label:'⚪ Säule rund',w:40,h:40,round:true},
@@ -296,14 +308,24 @@ const OBS_TYPES={
   cutout:{label:'⬜ Aussparung',w:60,h:60},
   bump:{label:'🧱 Wandvorsprung',w:60,h:30},
 };
+/* Praxis-Reihenfolge: Tür und Nische zuerst, Spezifisches danach,
+   Fenster/Heizkörper erst unter „Selten gebraucht“. */
+const OPEN_ORDER=['door','niche','nicheNo','passage','double','balcony','slide','winfloor','window'];
+const OBS_ORDER=['partition','cutout','bump','chim','col','colR','cabinet','kitchen','stairs','heat'];
+const RARE_OPEN=new Set(['winfloor','window']);
+const RARE_OBS=new Set(['heat']);
 const PRESETS=[[122,18.5],[150,23],[180,22],[120,20],[90,15],[60,30]];
 function defaultFloor(){return{plankL:122,plankW:18.5,dir:'laengs',pat:'wildRest',gapMm:8,
   minStagger:30,minEnd:25,minRow:5,seed:3}}
+function defaultOrder(){return{reserve:5,packArea:2.2,packPlanks:0,pricePack:0,priceM2:0,
+  skirtWaste:10,underlay:true,installType:'click',plankThicknessMm:5,underlayThicknessMm:2,
+  skirtLengthM:2.4,underlayRollW:1,underlayRollL:10,vaporBarrier:true,vaporRollArea:20,
+  glueKgM2:0.35,glueBucketKg:5,spacerPack:20}}
+function defaultStairs(){return{count:0,width:100,depth:28,height:18,profiles:true}}
 function newRoom(name,poly){return{id:uid(),name,poly:poly||[[0,0],[480,0],[480,350],[0,350]],
-  ox:0,oy:0,openings:[],obstacles:[],floor:null,offX:0,firstRow:null,startLine:false}}
+  ox:0,oy:0,openings:[],obstacles:[],floor:null,offX:0,firstRow:null,startLine:false,photo:null}}
 function newProject(name){const r=newRoom('Raum 1');return{id:uid(),name:name||'Neues Projekt',
-  rooms:[r],activeRoom:r.id,floor:defaultFloor(),
-  order:{reserve:5,packArea:2.2,packPlanks:0,pricePack:0,priceM2:0,skirtWaste:10,underlay:true},
+  rooms:[r],activeRoom:r.id,floor:defaultFloor(),order:defaultOrder(),stairs:defaultStairs(),
   checks:{},patternLocked:false,created:Date.now()}}
 /* Speicher fehlertolerant: In manchen Webviews wirft schon der Zugriff
    auf localStorage einen SecurityError. Dann im Arbeitsspeicher weiter
@@ -324,14 +346,19 @@ if(!DB||!DB.projects||!Object.keys(DB.projects).length||!DB.projects[DB.active])
 for(const pr of Object.values(DB.projects)){
   if(!pr.rooms||!pr.rooms.length){const r=newRoom('Raum 1');pr.rooms=[r];pr.activeRoom=r.id}
   if(!pr.floor)pr.floor=defaultFloor();
-  if(!pr.order)pr.order=newProject().order;
+  pr.order={...defaultOrder(),...(pr.order||{})};
+  pr.stairs={...defaultStairs(),...(pr.stairs||{})};
   if(!pr.checks)pr.checks={};
   for(const rm of pr.rooms){rm.openings=rm.openings||[];rm.obstacles=rm.obstacles||[];
     if(!rm.poly||rm.poly.length<3)rm.poly=[[0,0],[480,0],[480,350],[0,350]];
+    if(rm.photo&&(!rm.photo.data||typeof rm.photo.data!=='string'))rm.photo=null;
     /* Tür-Aufschlag: alte Projekte bekommen Standard links / nach innen */
     for(const o of rm.openings){
       if(o.swingSide!=='left'&&o.swingSide!=='right')o.swingSide='left';
       if(o.swingDir!=='in'&&o.swingDir!=='out')o.swingDir='in';
+      if(o.doorGapMm!==null&&o.doorGapMm!==undefined&&!isFinite(+o.doorGapMm))o.doorGapMm=null;
+      if(!isFinite(+o.heightDiffMm))o.heightDiffMm=0;
+      if(!['auto','transition','ramp','end'].includes(o.profileType))o.profileType='auto';
     }}
 }
 let step=1, sel=null; // sel={kind:'opening'|'obstacle',id}
@@ -524,6 +551,57 @@ function doorSwingHint(room,o){
     ?'Blatt schwenkt über den neuen Boden – Türunterkante und Bodenaufbau (Vinyl + Unterlage) prüfen.'
     :'Blatt schwenkt nach außen – Aufschlagbereich im Raum bleibt frei.';
 }
+/* Bodenaufbau und Türunterkante: nur warnen, wenn ein Türspalt
+   eingetragen ist. Leer = keine Warnung, nichts wird geraten. */
+function floorBuildMm(){
+  const o={...defaultOrder(),...P().order};
+  return (+o.plankThicknessMm||0)+(o.underlay?(+o.underlayThicknessMm||0):0)+
+    (o.installType==='glue'?1:0);
+}
+function doorGapInfo(o){
+  if(!isDoorType(o.type)||o.doorGapMm===null||o.doorGapMm===undefined||o.doorGapMm==='')
+    return null;
+  const gap=+o.doorGapMm,build=floorBuildMm(),air=2;
+  if(!isFinite(gap))return null;
+  return{gap,build,cut:Math.max(0,build+air-gap),ok:gap>=build+air};
+}
+function doorGapWarning(o){
+  const info=doorGapInfo(o);if(!info||info.ok)return null;
+  const label=OPEN_TYPES[o.type].label.replace(/^\S+\s+/,'');
+  return`${label}: Türspalt ${fmt(info.gap,0)} mm, Bodenaufbau ${fmt(info.build,0)} mm – Tür unten um ca. ${fmt(info.cut,0)} mm kürzen (inkl. 2 mm Luft).`;
+}
+function profileSuggestion(o){
+  if(o.profileType&&o.profileType!=='auto')
+    return{transition:'Übergangsprofil',ramp:'Anpassungsprofil',end:'Abschlussprofil'}[o.profileType];
+  if(o.type==='balcony')return'Abschlussprofil';
+  return Math.abs(+o.heightDiffMm||0)>2?'Anpassungsprofil':'Übergangsprofil';
+}
+function roomCorners(room){
+  const p=room.poly,n=p.length,s=signedArea(p)>0?1:-1;
+  let inside=0,outside=0;
+  for(let i=0;i<n;i++){
+    const a=p[(i+n-1)%n],b=p[i],c=p[(i+1)%n];
+    const cross=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);
+    if(Math.abs(cross)<0.01)continue;
+    if(cross*s>0)inside++;else outside++;
+  }
+  for(const o of room.openings)if(o.type==='niche')inside+=2;
+  return{inside,outside};
+}
+function stairsCalc(){
+  const st={...defaultStairs(),...(P().stairs||{})},f=P().floor;
+  const count=Math.max(0,Math.round(+st.count||0));
+  if(!count)return{count:0,areaM2:0,planks:0,profiles:0,profileM:0};
+  const width=Math.max(30,+st.width||100),depth=Math.max(15,+st.depth||28),
+    height=Math.max(10,+st.height||18);
+  const treadPieces=Math.ceil(depth/f.plankW)*Math.ceil(width/f.plankL);
+  const riserPieces=Math.ceil(height/f.plankW)*Math.ceil(width/f.plankL);
+  return{count,width,depth,height,
+    areaM2:count*width*(depth+height)/10000,
+    planks:count*(treadPieces+riserPieces),
+    profiles:st.profiles?count:0,
+    profileM:st.profiles?count*width/100:0};
+}
 function obstaclePoly(ob){
   if(ob.round){const p=[];for(let i=0;i<36;i++){const t=i/36*Math.PI*2;
     p.push([ob.x+ob.w/2+Math.cos(t)*ob.w/2,ob.y+ob.h/2+Math.sin(t)*ob.h/2])}return p}
@@ -675,14 +753,18 @@ function layoutRoom(room,pool,opts){
         let src='neu',bestIdx=-1,bestScore=1e18;
         pool.forEach((p,i)=>{if(p.wid>=rw-0.1&&p.len>=pl-0.05){
           const score=p.len*p.wid;if(score<bestScore){bestScore=score;bestIdx=i}}});
-        let srcLen=L,srcWid=W;
-        if(bestIdx>=0){const p=pool.splice(bestIdx,1)[0];src='Rest';srcLen=p.len;srcWid=p.wid}
+        let srcLen=L,srcWid=W,srcRoomId=room.id;
+        if(bestIdx>=0){const p=pool.splice(bestIdx,1)[0];src='Rest';srcLen=p.len;srcWid=p.wid;
+          srcRoomId=p.roomId||room.id;
+          if(opts.stats){opts.stats.restPieces++;
+            if(srcRoomId!==room.id)opts.stats.crossRoomRest++}}
         else newPlanks++;
-        /* Reste zurück in den Pool */
+        /* Reste zurück in den Pool, Herkunft merken: So lässt sich
+           ehrlich zählen, was die Verwertung über Räume gespart hat. */
         const leftLen=srcLen-pl,leftWid=srcWid-rw;
-        if(leftLen>=f.minEnd&&srcWid>=4)pool.push({len:leftLen,wid:srcWid});
-        else if(leftWid>=4&&pl>=f.minEnd)pool.push({len:pl,wid:leftWid});
-        pieces.push({u0:u,u1:u+pl,len:pl,src});
+        if(leftLen>=f.minEnd&&srcWid>=4)pool.push({len:leftLen,wid:srcWid,roomId:srcRoomId});
+        else if(leftWid>=4&&pl>=f.minEnd)pool.push({len:pl,wid:leftWid,roomId:srcRoomId});
+        pieces.push({u0:u,u1:u+pl,len:pl,src,srcRoomId});
         u+=pl;laidPieces++;
       });
     }
@@ -715,36 +797,65 @@ function layoutRoom(room,pool,opts){
 }
 /* Alles berechnen: Räume teilen sich den Reststück-Pool */
 function computeAll(){
-  const pool=[];let area=0,planks=0,pieces=0;const perRoom={},warnings=[];
+  const pool=[],stats={restPieces:0,crossRoomRest:0};
+  let area=0,planks=0,pieces=0;const perRoom={},warnings=[];
   for(const room of P().rooms){
-    const lay=layoutRoom(room,pool);
+    const lay=layoutRoom(room,pool,{stats});
     perRoom[room.id]=lay;area+=lay.area;planks+=lay.newPlanks;pieces+=lay.laidPieces;
     lay.warnings.forEach(w=>warnings.push({...w,room:room.name}));
     for(const o of room.openings){
       const w=doorSwingWarning(room,o);
       if(w)warnings.push({text:w,room:room.name});
+      const gw=doorGapWarning(o);
+      if(gw)warnings.push({text:gw,room:room.name});
     }
   }
-  const o=P().order,f=P().floor;
+  const o={...defaultOrder(),...P().order};
+  const stairs=stairsCalc();
   const areaM2=area/10000;
-  const needArea=areaM2*(1+o.reserve/100);
-  const planksReserve=Math.ceil(planks*(1+o.reserve/100));
+  const totalPlanks=planks+stairs.planks;
+  const needArea=(areaM2+stairs.areaM2)*(1+o.reserve/100);
+  const planksReserve=Math.ceil(totalPlanks*(1+o.reserve/100));
   let packs=null;
   if(o.packArea>0)packs=Math.ceil(needArea/o.packArea-1e-9);
   if(o.packPlanks>0)packs=Math.max(packs||0,Math.ceil(planksReserve/o.packPlanks-1e-9));
   let price=null;
   if(packs&&o.pricePack>0)price=packs*o.pricePack;
   else if(o.priceM2>0)price=needArea*o.priceM2;
-  let skirtCm=0,profileCm=0,profileCount=0;
+  let skirtCm=0,profileCm=0,profileCount=0,insideCorners=0,outsideCorners=0,endCaps=0;
+  const profileTypes={};
   for(const room of P().rooms){
     skirtCm+=roomPerimeter(room);
-    for(const op of room.openings)
-      if(op.profile){profileCm+=op.width;profileCount++}
+    const corners=roomCorners(room);
+    insideCorners+=corners.inside;outsideCorners+=corners.outside;
+    for(const op of room.openings){
+      if(OPEN_TYPES[op.type].skirt)endCaps+=2;
+      if(op.profile){profileCm+=op.width;profileCount++;
+        const kind=profileSuggestion(op);
+        if(!profileTypes[kind])profileTypes[kind]={count:0,m:0};
+        profileTypes[kind].count++;profileTypes[kind].m+=op.width/100;}
+    }
   }
-  const skirtM=skirtCm/100*(1+o.skirtWaste/100);
-  return{areaM2,planks,planksReserve,pieces,needArea,packs,price,perRoom,warnings,
-    skirtM,profileM:profileCm/100,profileCount,
-    underlayM2:o.underlay?needArea:0,poolLeft:pool.length};
+  const skirtRawM=skirtCm/100;
+  const skirtM=skirtRawM*(1+o.skirtWaste/100);
+  const skirtBars=o.skirtLengthM>0?Math.ceil(skirtM/o.skirtLengthM-1e-9):0;
+  const underlayM2=o.underlay?needArea:0;
+  const underlayRollArea=Math.max(.1,(+o.underlayRollW||1)*(+o.underlayRollL||10));
+  const underlayRolls=o.underlay?Math.ceil(underlayM2/underlayRollArea-1e-9):0;
+  const vaporM2=o.vaporBarrier?needArea:0;
+  const vaporRolls=o.vaporBarrier?Math.ceil(vaporM2/Math.max(.1,+o.vaporRollArea||20)-1e-9):0;
+  const glueKg=o.installType==='glue'?needArea*(+o.glueKgM2||0):0;
+  const glueBuckets=o.installType==='glue'&&o.glueBucketKg>0?
+    Math.ceil(glueKg/o.glueBucketKg-1e-9):0;
+  const spacers=Math.max(0,Math.ceil(skirtRawM*2)+insideCorners+outsideCorners);
+  const spacerPacks=spacers&&o.spacerPack>0?Math.ceil(spacers/o.spacerPack):0;
+  return{areaM2,planks:totalPlanks,roomPlanks:planks,stairs,planksReserve,pieces,
+    needArea,packs,price,perRoom,warnings,skirtM,skirtRawM,skirtBars,
+    insideCorners,outsideCorners,endCaps,profileM:profileCm/100,profileCount,
+    profileTypes,underlayM2,underlayRolls,underlayRollArea,vaporM2,vaporRolls,
+    glueKg,glueBuckets,spacers,spacerPacks,floorBuildMm:floorBuildMm(),
+    restPieces:stats.restPieces,crossRoomRest:stats.crossRoomRest,
+    savedByCrossRoom:stats.crossRoomRest,poolLeft:pool.length};
 }
 /* Beste Lösung: Dielenanzahl ist Zielgröße Nr. 1, dann Warnungen/Endstücke */
 function bestLayout(room){
@@ -800,6 +911,15 @@ const WOOD=['#d9b380','#cfa873','#e2bc8a','#d3a96e','#dcb57f','#c9a068'];
    Zoom, Schieben) dürfen die Verlegung NICHT neu berechnen und das Panel
    NICHT neu aufbauen – das hat große Projekte sekundenlang blockiert. */
 let lastCalc=null;
+const photoImages=new Map();
+function photoImage(data){
+  if(!data)return null;
+  let img=photoImages.get(data);
+  if(!img){img=new Image();img.onload=()=>drawPlan(lastCalc);img.src=data;
+    photoImages.set(data,img);
+    if(photoImages.size>8)photoImages.delete(photoImages.keys().next().value);}
+  return img.complete&&img.naturalWidth?img:null;
+}
 function pathPoly(poly,ox,oy){ctx.beginPath();
   poly.forEach((q,i)=>{const s=w2s([q[0]+ox,q[1]+oy]);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});
   ctx.closePath()}
@@ -819,6 +939,15 @@ function drawPlan(calc){
   for(const room of roomsSorted){
     const active=room.id===R().id,f=floorOf(room),lay=calc.perRoom[room.id];
     const ins=insetPoly(room.poly,f.gapMm/10);
+    /* Optionales Foto/Grundriss als Hintergrund zum Nachzeichnen.
+       Liegt unter den Dielen, Standard ist aus. */
+    if(room.photo&&room.photo.visible!==false){
+      const img=photoImage(room.photo.data);
+      if(img){const a=w2s([(room.photo.x||0)+room.ox,(room.photo.y||0)+room.oy]);
+        ctx.save();ctx.globalAlpha=clamp(room.photo.opacity??.45,.08,.9);
+        ctx.drawImage(img,a[0],a[1],(room.photo.w||480)*view.scale,(room.photo.h||350)*view.scale);
+        ctx.restore();}
+    }
     /* Dielen */
     ctx.save();
     pathPoly(ins,room.ox,room.oy);
@@ -1111,13 +1240,15 @@ cv.addEventListener('pointerup',e=>{
       const d=distSeg(lp,a,b);if(d.d<bestD){bestD=d.d;bestWall=i;bestT=d.t}});
     if(bestD*view.scale<30){
       const wallLen=dist(room.poly[bestWall],room.poly[(bestWall+1)%room.poly.length]);
-      showChooser('Was ist an dieser Wand?',Object.entries(OPEN_TYPES).map(([k,t])=>
-        ({label:t.label,fn:()=>addOpening(k,bestWall,bestT*wallLen)})));
+      showChooser('Was ist an dieser Wand?',OPEN_ORDER.map(k=>
+        ({label:OPEN_TYPES[k].label,rare:RARE_OPEN.has(k),primary:k==='door'||k==='niche',
+          fn:()=>addOpening(k,bestWall,bestT*wallLen)})));
       return;
     }
     if(pointInPoly(lp,room.poly)){
-      showChooser('Hindernis hier einsetzen?',Object.entries(OBS_TYPES).map(([k,t])=>
-        ({label:t.label,fn:()=>addObstacle(k,lp)})));
+      showChooser('Was steht hier im Weg?',OBS_ORDER.map(k=>
+        ({label:OBS_TYPES[k].label,rare:RARE_OBS.has(k),primary:k==='partition'||k==='cutout',
+          fn:()=>addObstacle(k,lp)})));
       return;
     }
     sel=null;refresh(false);
@@ -1231,10 +1362,14 @@ $('#panBtn').onclick=()=>{panMode=!panMode;syncPlanTools();
   toast(panMode?'Plan verschieben: ziehen':'Verschieben aus')};
 function chooserHTML(){
   if(!chooserState)return'';
+  const btn=(it,i)=>`<button data-choice="${i}" class="${it.primary?'primaryChoice':''}">${it.label}</button>`;
+  const normal=chooserState.items.map((it,i)=>({it,i})).filter(x=>!x.it.rare);
+  const rare=chooserState.items.map((it,i)=>({it,i})).filter(x=>x.it.rare);
   return `<div class="chooserHead"><h3>${chooserState.title}</h3>
       <button class="x" data-choice="-1" aria-label="Auswahl schließen">✕</button></div>
-    <div class="chooserGrid">${chooserState.items.map((it,i)=>
-      `<button data-choice="${i}">${it.label}</button>`).join('')}</div>
+    <div class="chooserGrid">${normal.map(x=>btn(x.it,x.i)).join('')}</div>
+    ${rare.length?`<details class="chooserRare"><summary>Selten gebraucht</summary>
+      <div class="chooserGrid">${rare.map(x=>btn(x.it,x.i)).join('')}</div></details>`:''}
     <button class="btn chooserCancel" data-choice="-1">Abbrechen</button>`;
 }
 function bindChooser(root){
@@ -1269,7 +1404,7 @@ function addOpening(type,wall,atCm){
   const wallLen=dist(room.poly[wall],room.poly[(wall+1)%room.poly.length]);
   const o={id:uid(),type,wall,width:Math.min(t.w,Math.max(30,wallLen-10)),
     offset:0,depth:t.depth||0,profile:!!t.profile,reveal:false,
-    swingSide:'left',swingDir:'in'};
+    swingSide:'left',swingDir:'in',doorGapMm:null,heightDiffMm:0,profileType:'auto'};
   o.offset=clamp(Math.round(atCm-o.width/2),0,Math.max(0,wallLen-o.width));
   room.openings.push(o);sel={kind:'opening',id:o.id};
   panelScrollTo='selEditor';save();refresh();toast(t.label+' eingesetzt');
@@ -1381,6 +1516,26 @@ function renderPanel(calc){
       <p class="note" style="margin-top:10px">Wandlängen: ${room.poly.map((a,i)=>
         fmt(dist(a,room.poly[(i+1)%room.poly.length])/100)+' m').join(' · ')}</p>
     </div>
+    <div class="card"><details ${room.photo?'open':''}><summary>📷 Foto / Grundriss als Hintergrund (optional)</summary>
+      ${room.photo?`
+      <label class="switch"><input type="checkbox" data-chk="photoVisible" ${room.photo.visible!==false?'checked':''}>
+        Foto im Plan anzeigen</label>
+      <div class="rangeRow"><span>Sichtbarkeit</span><b>${Math.round((room.photo.opacity??.45)*100)} %</b></div>
+      <input type="range" min="10" max="85" value="${Math.round((room.photo.opacity??.45)*100)}"
+        data-range="photoOpacity" aria-label="Foto-Sichtbarkeit" style="width:100%;height:48px;accent-color:var(--acc)">
+      <div class="grid2">
+        ${numField('Foto-Breite (cm)',Math.round(room.photo.w||W),'photoW')}
+        ${numField('Foto-Höhe (cm)',Math.round(room.photo.h||H),'photoH')}
+        ${numField('Verschieben ↔ (cm)',Math.round(room.photo.x||0),'photoX')}
+        ${numField('Verschieben ↕ (cm)',Math.round(room.photo.y||0),'photoY')}
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" data-act="photoFit" style="flex:1">Auf Raumgröße setzen</button>
+        <button class="btn danger" data-act="photoDelete">Foto löschen</button>
+      </div>`
+      :`<p class="note">Nur wenn die Form kompliziert ist: Foto oder Grundriss hinter den Plan legen und Ecken nachzeichnen. Das Foto wird verkleinert und bleibt nur auf diesem Gerät bzw. im Backup.</p>
+      <button class="btn big" data-act="photoPick">📷 Foto auswählen</button>`}
+    </details></div>
     <div class="card"><h3>Mehrere Räume</h3>
       <p class="note">„＋ Raum“ oben legt einen weiteren Raum daneben. Durchgang oder fließenden Übergang legst du in Schritt 3 an der Wand an. Reststücke werden raumübergreifend weiterverwendet.</p>
     </div>`;
@@ -1419,6 +1574,17 @@ function renderPanel(calc){
     <p class="note" id="lockNote" style="margin-top:8px;${locked?'':'display:none'}">🔒 Boden ist festgestellt. Schloss in der Werkzeugleiste öffnen, um Muster, Startlinie oder beste Lösung zu ändern.</p>
     <p class="note" style="margin-top:8px">Fischgrät ist bewusst nicht dabei: Ohne echte Stückliste wäre die Menge geraten. Lieber ehrlich als hübsch.</p>
     </div>
+    <div class="card"><h3>Verlegeart &amp; Aufbau</h3>
+      <div class="grid2">
+        <button class="chip ${P().order.installType!=='glue'?'on':''}" data-install="click">Klick-Vinyl<small>ohne Kleber</small></button>
+        <button class="chip ${P().order.installType==='glue'?'on':''}" data-install="glue">Klebe-Vinyl<small>Kleber wird mitgerechnet</small></button>
+      </div>
+      <div class="grid2" style="margin-top:10px">
+        ${numField('Dicke Diele (mm)',P().order.plankThicknessMm,'plankThicknessMm','step="0.5"')}
+        ${numField('Dicke Unterlage (mm)',P().order.underlayThicknessMm,'underlayThicknessMm','step="0.5"')}
+      </div>
+      <p class="note" style="margin-top:8px">Bodenaufbau gesamt: <b>${fmt(floorBuildMm(),0)} mm</b>${P().order.installType==='glue'?' inkl. ca. 1 mm Kleber':''}. Damit prüft die App den Türspalt in Schritt 3.</p>
+    </div>
     <div class="card"><details><summary>⚙️ Feineinstellung</summary>
       <div class="grid2" style="margin-top:8px">
         ${numField('Wandabstand (mm)',f.gapMm,'gapMm')}
@@ -1428,53 +1594,94 @@ function renderPanel(calc){
       </div></details></div>`;
   }
   if(step===3){
-    h=`<h2>3 · Türen &amp; Hindernisse</h2>
-    <p class="sub">Einfach in den Plan tippen: <b>Wand</b> = Tür, Fenster, Durchgang, Nische. <b>Boden</b> = Kamin, Säule, Schrank … Ziehen verschiebt.</p>
+    const sortedOpen=[...room.openings].sort((a,b)=>OPEN_ORDER.indexOf(a.type)-OPEN_ORDER.indexOf(b.type));
+    const sortedObs=[...room.obstacles].sort((a,b)=>OBS_ORDER.indexOf(a.type)-OBS_ORDER.indexOf(b.type));
+    h=`<h2>3 · Tür, Nische &amp; Hindernisse</h2>
+    <p class="sub">Standard zuerst: Tür oder Nische antippen. Oder direkt in den Plan tippen – <b>Wand</b> = Öffnung, <b>Boden</b> = Hindernis.</p>
     ${roomChips()}
-    <div class="card"><h3>Im Raum „${room.name}“</h3>
-      ${room.openings.length||room.obstacles.length?'':'<p class="note">Noch nichts eingetragen. Tipp in den Plan!</p>'}
-      ${room.openings.map(o=>`<div class="row" style="margin-bottom:8px">
+    <div class="quickGrid" aria-label="Schnell hinzufügen">
+      <button class="btn pri" data-quick="door">🚪 Tür<small>an längste Wand</small></button>
+      <button class="btn pri" data-quick="niche">🧱 Nische<small>mit Boden</small></button>
+      <button class="btn" data-quick="passage">🕳️ Durchgang<small>ohne Türblatt</small></button>
+    </div>
+    <div class="card" style="margin-top:12px"><h3>Im Raum „${room.name}“</h3>
+      ${room.openings.length||room.obstacles.length?'':'<p class="note">Noch nichts eingetragen. Tür oder Nische oben antippen – oder in den Plan tippen.</p>'}
+      ${sortedOpen.map(o=>`<div class="row" style="margin-bottom:8px">
         <button class="btn" style="flex:1;text-align:left" data-selopen="${o.id}">
           ${OPEN_TYPES[o.type].label} · ${Math.round(o.width)} cm${isDoorType(o.type)?' · '+doorSwingLabel(o):''}</button>
         <button class="btn danger" data-delopen="${o.id}">🗑</button></div>`).join('')}
-      ${room.obstacles.map(ob=>`<div class="row" style="margin-bottom:8px">
+      ${sortedObs.map(ob=>`<div class="row" style="margin-bottom:8px">
         <button class="btn" style="flex:1;text-align:left" data-selobs="${ob.id}">
           ${OBS_TYPES[ob.type].label} · ${Math.round(ob.w)}×${Math.round(ob.h)} cm</button>
         <button class="btn danger" data-delobs="${ob.id}">🗑</button></div>`).join('')}
+      <p class="note">Fenster und Heizkörper findest du beim Tippen in den Plan unter „Selten gebraucht“ – für die Verlegung meist unwichtig.</p>
     </div>
     ${selEditor()}`;
   }
   if(step===4){
-    const o=P().order;
+    const o={...defaultOrder(),...P().order},st={...defaultStairs(),...P().stairs};
+    const profileRows=Object.entries(calc.profileTypes).map(([kind,v])=>
+      `<div class="kv"><span>${kind}</span><b>${v.count}× · ${fmt(v.m)} m</b></div>`).join('');
     h=`<h2>4 · Ergebnis &amp; Bestellung</h2>
-    <p class="sub">Reststücke sind eingerechnet – die Dielenzahl ist die echte, nicht Fläche ÷ Diele.</p>
+    <p class="sub">Dielen, Pakete und Preis zuerst. Material darunter kompakt, Einstellungen eingeklappt.</p>
     ${calc.warnings.length?calc.warnings.map(w=>
       `<div class="warn">⚠️ <b>${w.room}:</b> ${w.text}
        ${w.fix?`<br><button class="btn" data-fix="${w.fix}">✨ Automatisch korrigieren</button>`:''}</div>`).join('')
       :'<div class="ok">✅ Keine Warnungen – Randreihen, Endstücke und Versatz sind in Ordnung.</div>'}
     <div class="card"><h3>Mengen</h3>
-      <div class="kv"><span>Verlegefläche</span><b>${fmt(calc.areaM2)} m²</b></div>
-      <div class="kv"><span>Dielen nötig (mit Rest-Pool)</span><b>${calc.planks} Stück</b></div>
+      <div class="kv"><span>Verlegefläche Räume</span><b>${fmt(calc.areaM2)} m²</b></div>
+      <div class="kv"><span>Dielen nötig (Rest-Pool)</span><b>${calc.roomPlanks} Stück</b></div>
+      ${calc.stairs.count?`<div class="kv"><span>Treppen-Dielen (${calc.stairs.count} Stufen)</span><b>${calc.stairs.planks} Stück</b></div>`:''}
       <div class="kv"><span>Mit ${o.reserve} % Reserve</span><b>${calc.planksReserve} Stück · ${fmt(calc.needArea)} m²</b></div>
       ${calc.packs?`<div class="kv total"><span>Bestellen</span><b>${calc.packs} Pakete</b></div>`:''}
       ${calc.price?`<div class="kv total"><span>Preis ca.</span><b>${fmt(calc.price)} €</b></div>`:''}
-      <div class="kv"><span>Sockelleisten (inkl. ${o.skirtWaste} % Verschnitt)</span><b>${fmt(calc.skirtM,1)} m</b></div>
-      <div class="kv"><span>Übergangsprofile (${calc.profileCount}×)</span><b>${fmt(calc.profileM)} m</b></div>
-      ${o.underlay?`<div class="kv"><span>Unterlage / Trittschall</span><b>${fmt(calc.underlayM2)} m²</b></div>`:''}
-      <p class="note" style="margin-top:8px">Bei Hindernissen und schrägen Wänden ist die Stückzahl eine gute Näherung – Zuschnitte um Hindernisse bitte vor Ort prüfen. Sockelleisten: Umfang minus Türöffnungen, Nischenwände eingerechnet.</p>
+      ${P().rooms.length>1?`<div class="kv"><span>Resteverwertung über Räume</span><b>${calc.savedByCrossRoom} Dielen gespart</b></div>
+      <p class="note">Gezählt werden Stücke in einem Raum, die aus Resten eines anderen Raums kommen.</p>`:''}
     </div>
-    <div class="card"><h3>Bestell-Einstellungen</h3>
-      <div class="grid2">
+    <div class="card"><h3>Materialliste</h3>
+      <div class="kv"><span>Sockelleisten ${fmt(calc.skirtM,1)} m inkl. ${o.skirtWaste} % Verschnitt</span><b>${calc.skirtBars} Stangen à ${fmt(o.skirtLengthM,1)} m</b></div>
+      <div class="kv"><span>Ecken / Endkappen</span><b>${calc.insideCorners} innen · ${calc.outsideCorners} außen · ${calc.endCaps} Kappen</b></div>
+      ${profileRows||'<div class="kv"><span>Profile</span><b>keine</b></div>'}
+      ${calc.stairs.profiles?`<div class="kv"><span>Stufenprofile</span><b>${calc.stairs.profiles}× · ${fmt(calc.stairs.profileM,1)} m</b></div>`:''}
+      ${o.underlay?`<div class="kv"><span>Unterlage ${fmt(calc.underlayM2)} m²</span><b>${calc.underlayRolls} Rollen à ${fmt(calc.underlayRollArea,0)} m²</b></div>`:''}
+      ${o.vaporBarrier?`<div class="kv"><span>Dampfbremsfolie ${fmt(calc.vaporM2)} m²</span><b>${calc.vaporRolls} Rollen</b></div>`:''}
+      ${o.installType==='glue'?`<div class="kv"><span>Kleber ca. ${fmt(calc.glueKg,1)} kg</span><b>${calc.glueBuckets} Eimer à ${fmt(o.glueBucketKg,0)} kg</b></div>`:''}
+      <div class="kv"><span>Abstandskeile ca.</span><b>${calc.spacers} Stück · ${calc.spacerPacks} Packungen</b></div>
+      <p class="note" style="margin-top:8px">Sockelleisten: Umfang minus Türöffnungen, Nischenwände eingerechnet. Ecken aus der Raumform gezählt; Endkappen je Öffnung zwei. Herstellerangaben zu Unterlage, Folie und Kleber prüfen.</p>
+    </div>
+    <div class="card"><details><summary>⚙️ Bestell- &amp; Material-Einstellungen</summary>
+      <div class="grid2" style="margin-top:8px">
         ${numField('Reserve (%)',o.reserve,'reserve')}
         ${numField('m² je Paket',o.packArea,'packArea','step="0.01"')}
         ${numField('Dielen je Paket (0 = egal)',o.packPlanks,'packPlanks')}
         ${numField('Preis je Paket (€)',o.pricePack,'pricePack','step="0.01"')}
         ${numField('oder Preis je m² (€)',o.priceM2,'priceM2','step="0.01"')}
         ${numField('Sockelleisten-Verschnitt (%)',o.skirtWaste,'skirtWaste')}
+        ${numField('Sockelleiste Länge (m)',o.skirtLengthM,'skirtLengthM','step="0.1"')}
+        ${numField('Unterlage Rolle Breite (m)',o.underlayRollW,'underlayRollW','step="0.1"')}
+        ${numField('Unterlage Rolle Länge (m)',o.underlayRollL,'underlayRollL','step="0.5"')}
+        ${numField('Folie m² je Rolle',o.vaporRollArea,'vaporRollArea')}
+        ${o.installType==='glue'?numField('Kleber Verbrauch (kg/m²)',o.glueKgM2,'glueKgM2','step="0.05"'):''}
+        ${o.installType==='glue'?numField('Kleber Eimer (kg)',o.glueBucketKg,'glueBucketKg'):''}
+        ${numField('Keile je Packung',o.spacerPack,'spacerPack')}
       </div>
       <label class="switch"><input type="checkbox" data-chk="underlay" ${o.underlay?'checked':''}>
         Unterlage / Trittschall mitrechnen</label>
-    </div>
+      <label class="switch"><input type="checkbox" data-chk="vaporBarrier" ${o.vaporBarrier?'checked':''}>
+        Dampfbremsfolie mitrechnen</label>
+    </details></div>
+    <div class="card"><details ${st.count?'open':''}><summary>🪜 Treppenstufen (optional)</summary>
+      <p class="note">Nur ausfüllen, wenn Stufen mit belegt werden. 0 Stufen = aus. Dielen und Profile landen dann oben in Mengen/Material.</p>
+      <div class="grid2">
+        ${numField('Anzahl Stufen',st.count,'stairsCount')}
+        ${numField('Stufenbreite (cm)',st.width,'stairsWidth')}
+        ${numField('Stufentiefe (cm)',st.depth,'stairsDepth')}
+        ${numField('Stufenhöhe / Setzstufe (cm)',st.height,'stairsHeight')}
+      </div>
+      <label class="switch"><input type="checkbox" data-chk="stairsProfiles" ${st.profiles?'checked':''}>
+        Stufenprofile mitrechnen</label>
+      ${calc.stairs.count?`<div class="kv"><span>Treppenfläche Tritt + Setzstufe</span><b>${fmt(calc.stairs.areaM2)} m²</b></div>`:''}
+    </details></div>
     <div class="card"><h3>Weitergeben</h3>
       <div class="row">
         <button class="btn teal" data-act="pdf" style="flex:1">🧾 Bestellblatt / PDF</button>
@@ -1527,8 +1734,31 @@ function selEditor(){
         </div>
         <p class="note" id="swingHint">${doorSwingHint(room,o)}</p>
       </div>`:''}
+      ${isDoorType(o.type)?`
+      <div class="grid2">
+        <div><label class="f">Türspalt unten (mm, leer = nicht prüfen)</label>
+          <input class="inp" type="number" inputmode="decimal" placeholder="z. B. 8"
+            value="${o.doorGapMm??''}" data-num="doorGapMm"></div>
+        <div><label class="f">Bodenaufbau</label>
+          <input class="inp" value="${fmt(floorBuildMm(),0)} mm" disabled></div>
+      </div>
+      <p class="note" id="doorGapHint">${doorGapInfo(o)
+        ?(doorGapInfo(o).ok?'✅ Tür passt über den neuen Boden (inkl. 2 mm Luft).':'⚠️ '+doorGapWarning(o))
+        :'Türspalt messen und eintragen, dann warnt die App vor dem Kürzen.'}</p>`:''}
       <label class="switch"><input type="checkbox" data-chk="openProfile" ${o.profile?'checked':''}>
-        Übergangsprofil hier (aus = fließender Übergang)</label>
+        Profil hier (aus = fließender Übergang)</label>
+      ${o.profile?`
+      <div class="grid2">
+        ${numField('Höhenunterschied Nebenraum (mm)',o.heightDiffMm||0,'heightDiffMm')}
+        <div><label class="f">Profilart</label>
+          <select class="inp" data-sel="profileType">
+            <option value="auto" ${o.profileType==='auto'?'selected':''}>Automatisch: ${profileSuggestion({...o,profileType:'auto'})}</option>
+            <option value="transition" ${o.profileType==='transition'?'selected':''}>Übergangsprofil</option>
+            <option value="ramp" ${o.profileType==='ramp'?'selected':''}>Anpassungsprofil</option>
+            <option value="end" ${o.profileType==='end'?'selected':''}>Abschlussprofil</option>
+          </select></div>
+      </div>
+      <p class="note">Plus = Nebenraum höher, Minus = Nebenraum tiefer. Bis 2 mm Übergangsprofil, darüber Anpassungsprofil.</p>`:''}
       ${o.type==='door'||o.type==='double'||o.type==='balcony'||o.type==='passage'?
         `<label class="switch"><input type="checkbox" data-chk="openReveal" ${o.reveal?'checked':''}>
         Türleibung mit belegen</label>`:''}
@@ -1574,6 +1804,20 @@ function bindPanel(calc){
     pushUndo();floorOf(R()).dir=b.dataset.dir;R().firstRow=null;save();refresh();});
   panel.querySelectorAll('[data-pat]').forEach(b=>b.onclick=()=>{
     pushUndo();floorOf(R()).pat=b.dataset.pat;save();refresh();});
+  panel.querySelectorAll('[data-install]').forEach(b=>b.onclick=()=>{
+    pushUndo();P().order={...defaultOrder(),...P().order,installType:b.dataset.install};
+    save();refresh();toast(b.dataset.install==='glue'?'Klebe-Vinyl: Kleber wird mitgerechnet':'Klick-Vinyl');});
+  panel.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>{
+    const room=R();let wall=0,len=-1;
+    room.poly.forEach((a,i)=>{const l=dist(a,room.poly[(i+1)%room.poly.length]);
+      if(l>len){len=l;wall=i}});
+    addOpening(b.dataset.quick,wall,len/2);});
+  panel.querySelectorAll('[data-range]').forEach(inp=>inp.oninput=()=>{
+    if(inp.dataset.range==='photoOpacity'&&R().photo){
+      R().photo.opacity=(+inp.value)/100;drawPlan(lastCalc);saveSoon();}});
+  panel.querySelectorAll('[data-sel]').forEach(selEl=>selEl.onchange=()=>{
+    const op=R().openings.find(x=>sel&&x.id===sel.id);if(!op)return;
+    pushUndo();op[selEl.dataset.sel]=selEl.value;save();refresh();});
   panel.querySelectorAll('[data-selopen]').forEach(b=>b.onclick=()=>{
     sel={kind:'opening',id:b.dataset.selopen};panelScrollTo='selEditor';refresh();});
   panel.querySelectorAll('[data-selobs]').forEach(b=>b.onclick=()=>{
@@ -1589,6 +1833,9 @@ function bindPanel(calc){
     P().checks[c.dataset.cut]=c.checked;save();
     c.closest('.piece').classList.toggle('done',c.checked);});
   panel.querySelectorAll('[data-num]').forEach(inp=>inp.onchange=()=>{
+    if(inp.dataset.num==='doorGapMm'&&String(inp.value).trim()===''){
+      const op=R().openings.find(x=>sel&&x.id===sel.id);
+      if(op){pushUndo();op.doorGapMm=null;save();refresh()}return}
     const v=parseFloat(String(inp.value).replace(',','.'));
     if(!isFinite(v))return;pushUndo();applyNum(inp.dataset.num,v);save();refresh();});
   panel.querySelectorAll('[data-txt]').forEach(inp=>inp.onchange=()=>{
@@ -1615,7 +1862,9 @@ function bindPanel(calc){
   panel.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>applyAct(b.dataset.act));
 }
 function applyNum(act,v){
-  const room=R(),f=floorOf(room),o=P().order,bb=bbox(room.poly);
+  const room=R(),f=floorOf(room),bb=bbox(room.poly);
+  P().order={...defaultOrder(),...P().order};P().stairs={...defaultStairs(),...P().stairs};
+  const o=P().order;
   const scalePoly=(sx,sy)=>{room.poly=room.poly.map(q=>
     [bb.x0+(q[0]-bb.x0)*sx,bb.y0+(q[1]-bb.y0)*sy])};
   switch(act){
@@ -1633,12 +1882,31 @@ function applyNum(act,v){
     case'pricePack':o.pricePack=Math.max(0,v);break;
     case'priceM2':o.priceM2=Math.max(0,v);break;
     case'skirtWaste':o.skirtWaste=clamp(v,0,50);break;
-    case'openW':case'openOff':case'openDepth':{
+    case'plankThicknessMm':o.plankThicknessMm=clamp(v,1,30);break;
+    case'underlayThicknessMm':o.underlayThicknessMm=clamp(v,0,20);break;
+    case'skirtLengthM':o.skirtLengthM=clamp(v,.5,6);break;
+    case'underlayRollW':o.underlayRollW=clamp(v,.2,5);break;
+    case'underlayRollL':o.underlayRollL=clamp(v,1,100);break;
+    case'vaporRollArea':o.vaporRollArea=clamp(v,1,200);break;
+    case'glueKgM2':o.glueKgM2=clamp(v,0,3);break;
+    case'glueBucketKg':o.glueBucketKg=clamp(v,.5,50);break;
+    case'spacerPack':o.spacerPack=Math.max(1,Math.round(v));break;
+    case'stairsCount':P().stairs.count=clamp(Math.round(v),0,100);break;
+    case'stairsWidth':P().stairs.width=clamp(v,30,500);break;
+    case'stairsDepth':P().stairs.depth=clamp(v,10,100);break;
+    case'stairsHeight':P().stairs.height=clamp(v,5,50);break;
+    case'photoW':if(room.photo)room.photo.w=clamp(v,20,3000);break;
+    case'photoH':if(room.photo)room.photo.h=clamp(v,20,3000);break;
+    case'photoX':if(room.photo)room.photo.x=clamp(v,-3000,3000);break;
+    case'photoY':if(room.photo)room.photo.y=clamp(v,-3000,3000);break;
+    case'openW':case'openOff':case'openDepth':case'doorGapMm':case'heightDiffMm':{
       const op=room.openings.find(x=>sel&&x.id===sel.id);if(!op)break;
       const og=openingGeom(room,op);
       if(act==='openW')op.width=clamp(v,20,og.L);
       if(act==='openOff')op.offset=clamp(v,0,Math.max(0,og.L-op.width));
       if(act==='openDepth')op.depth=clamp(v,0,200);
+      if(act==='doorGapMm')op.doorGapMm=clamp(v,0,100);
+      if(act==='heightDiffMm')op.heightDiffMm=clamp(v,-100,100);
       break}
     case'obsW':case'obsH':case'obsX':case'obsY':{
       const ob=room.obstacles.find(x=>sel&&x.id===sel.id);if(!ob)break;
@@ -1651,8 +1919,12 @@ function applyNum(act,v){
 }
 function applyChk(act,on){
   const room=R();
+  P().order={...defaultOrder(),...P().order};P().stairs={...defaultStairs(),...P().stairs};
   if(act==='ownFloor'){room.floor=on?{...P().floor}:null;return}
   if(act==='underlay'){P().order.underlay=on;return}
+  if(act==='vaporBarrier'){P().order.vaporBarrier=on;return}
+  if(act==='stairsProfiles'){P().stairs.profiles=on;return}
+  if(act==='photoVisible'){if(room.photo)room.photo.visible=on;return}
   const op=room.openings.find(x=>sel&&x.id===sel.id);if(!op)return;
   if(act==='openProfile')op.profile=on;
   if(act==='openReveal'){op.reveal=on;if(on&&!op.depth)op.depth=15}
@@ -1715,30 +1987,47 @@ function applyAct(act){
     else room.obstacles=room.obstacles.filter(o=>o.id!==sel.id);
     sel=null;save();refresh();return;
   }
+  if(act==='photoPick'){$('#photoFile').click();return}
+  if(act==='photoFit'&&room.photo){
+    pushUndo();const b=bbox(room.poly);
+    room.photo.x=b.x0;room.photo.y=b.y0;room.photo.w=b.x1-b.x0;room.photo.h=b.y1-b.y0;
+    save();refresh();return}
+  if(act==='photoDelete'){
+    if(!confirm('Foto-Hintergrund löschen?'))return;
+    pushUndo();room.photo=null;save();refresh();return}
   if(act==='pdf'){printSheet();return}
   if(act==='share'){shareOrder();return}
 }
 /* ---------- Bestellblatt, Teilen, Sicherung ---------- */
 function orderText(calc){
-  const o=P().order;
+  const o={...defaultOrder(),...P().order};
   const lines=[`Vinyl-Bestellung: ${P().name}`,
-    `Verlegefläche: ${fmt(calc.areaM2)} m²`,
-    `Dielen nötig: ${calc.planks} Stück, mit ${o.reserve} % Reserve: ${calc.planksReserve} Stück (${fmt(calc.needArea)} m²)`];
+    `Verlegefläche Räume: ${fmt(calc.areaM2)} m²`,
+    `Dielen nötig: ${calc.roomPlanks} Stück${calc.stairs.count?` + Treppe ${calc.stairs.planks} Stück`:''}, mit ${o.reserve} % Reserve: ${calc.planksReserve} Stück (${fmt(calc.needArea)} m²)`];
   if(calc.packs)lines.push(`Bestellen: ${calc.packs} Pakete`);
   if(calc.price)lines.push(`Preis ca.: ${fmt(calc.price)} €`);
-  lines.push(`Sockelleisten: ${fmt(calc.skirtM,1)} m`,
-    `Übergangsprofile: ${calc.profileCount}×, gesamt ${fmt(calc.profileM)} m`);
-  if(o.underlay)lines.push(`Unterlage: ${fmt(calc.underlayM2)} m²`);
+  if(P().rooms.length>1)lines.push(`Resteverwertung über Räume: ${calc.savedByCrossRoom} Dielen gespart`);
+  lines.push(`Sockelleisten: ${fmt(calc.skirtM,1)} m = ${calc.skirtBars} Stangen à ${fmt(o.skirtLengthM,1)} m`,
+    `Ecken: ${calc.insideCorners} innen, ${calc.outsideCorners} außen; Endkappen: ${calc.endCaps}`);
+  for(const[kind,v]of Object.entries(calc.profileTypes))
+    lines.push(`${kind}: ${v.count}×, gesamt ${fmt(v.m)} m`);
+  if(calc.stairs.profiles)lines.push(`Stufenprofile: ${calc.stairs.profiles}×, gesamt ${fmt(calc.stairs.profileM,1)} m`);
+  if(o.underlay)lines.push(`Unterlage: ${fmt(calc.underlayM2)} m² = ${calc.underlayRolls} Rollen`);
+  if(o.vaporBarrier)lines.push(`Dampfbremsfolie: ${fmt(calc.vaporM2)} m² = ${calc.vaporRolls} Rollen`);
+  if(o.installType==='glue')lines.push(`Kleber: ca. ${fmt(calc.glueKg,1)} kg = ${calc.glueBuckets} Eimer`);
+  lines.push(`Abstandskeile: ca. ${calc.spacers} Stück = ${calc.spacerPacks} Packungen`);
   lines.push('Räume: '+P().rooms.map(r=>{const b=bbox(r.poly);
-    return `${r.name} ${fmt((b.x1-bb0(b))/100)}×${fmt((b.y1-b.y0)/100)} m`}).join(', '));
-  function bb0(b){return b.x0}
-  for(const r of P().rooms)for(const o of r.openings)
-    if(isDoorType(o.type))
-      lines.push(`${r.name}: ${OPEN_TYPES[o.type].label.replace(/^\S+\s+/,'')} ${Math.round(o.width)} cm, ${doorSwingLabel(o)}`);
+    return `${r.name} ${fmt((b.x1-b.x0)/100)}×${fmt((b.y1-b.y0)/100)} m`}).join(', '));
+  for(const r of P().rooms)for(const op of r.openings){
+    if(isDoorType(op.type))
+      lines.push(`${r.name}: ${OPEN_TYPES[op.type].label.replace(/^\S+\s+/,'')} ${Math.round(op.width)} cm, ${doorSwingLabel(op)}${doorGapWarning(op)?' – '+doorGapWarning(op):''}`);
+    if(op.profile)
+      lines.push(`${r.name}: ${profileSuggestion(op)} ${Math.round(op.width)} cm, Höhenunterschied ${fmt(op.heightDiffMm||0,0)} mm`);
+  }
   return lines.join('\n');
 }
 function printSheet(){
-  const calc=computeAll(),o=P().order;
+  const calc=computeAll(),o={...defaultOrder(),...P().order};
   fitView();drawPlan(calc);
   const img=cv.toDataURL('image/png');
   $('#printSheet').innerHTML=`<h1>🪵 ${P().name} – Bestellblatt</h1>
@@ -1750,9 +2039,15 @@ function printSheet(){
       <tr><td>Mit ${o.reserve} % Reserve</td><td>${calc.planksReserve} Stück · ${fmt(calc.needArea)} m²</td></tr>
       ${calc.packs?`<tr><td>Bestellen</td><td>${calc.packs} Pakete</td></tr>`:''}
       ${calc.price?`<tr><td>Preis ca.</td><td>${fmt(calc.price)} €</td></tr>`:''}
-      <tr><td>Sockelleisten</td><td>${fmt(calc.skirtM,1)} m</td></tr>
-      <tr><td>Übergangsprofile</td><td>${calc.profileCount}× · ${fmt(calc.profileM)} m</td></tr>
-      ${o.underlay?`<tr><td>Unterlage / Trittschall</td><td>${fmt(calc.underlayM2)} m²</td></tr>`:''}
+      <tr><td>Sockelleisten</td><td>${fmt(calc.skirtM,1)} m · ${calc.skirtBars} Stangen</td></tr>
+      <tr><td>Ecken / Endkappen</td><td>${calc.insideCorners} innen · ${calc.outsideCorners} außen · ${calc.endCaps} Kappen</td></tr>
+      ${Object.entries(calc.profileTypes).map(([kind,v])=>`<tr><td>${kind}</td><td>${v.count}× · ${fmt(v.m)} m</td></tr>`).join('')}
+      ${calc.stairs.profiles?`<tr><td>Stufenprofile</td><td>${calc.stairs.profiles}× · ${fmt(calc.stairs.profileM,1)} m</td></tr>`:''}
+      ${o.underlay?`<tr><td>Unterlage / Trittschall</td><td>${fmt(calc.underlayM2)} m² · ${calc.underlayRolls} Rollen</td></tr>`:''}
+      ${o.vaporBarrier?`<tr><td>Dampfbremsfolie</td><td>${fmt(calc.vaporM2)} m² · ${calc.vaporRolls} Rollen</td></tr>`:''}
+      ${o.installType==='glue'?`<tr><td>Kleber</td><td>ca. ${fmt(calc.glueKg,1)} kg · ${calc.glueBuckets} Eimer</td></tr>`:''}
+      <tr><td>Abstandskeile</td><td>ca. ${calc.spacers} Stück · ${calc.spacerPacks} Packungen</td></tr>
+      ${P().rooms.length>1?`<tr><td>Resteverwertung über Räume</td><td>${calc.savedByCrossRoom} Dielen gespart</td></tr>`:''}
       ${P().rooms.map(r=>{const b=bbox(r.poly);
         return `<tr><td>${r.name}</td><td>${fmt((b.x1-b.x0)/100)} × ${fmt((b.y1-b.y0)/100)} m</td></tr>`}).join('')}
       ${P().rooms.flatMap(r=>r.openings.filter(o=>isDoorType(o.type)).map(o=>
@@ -1830,6 +2125,26 @@ $('#importFile').onchange=e=>{
   });
   e.target.value='';
 };
+$('#photoFile').onchange=e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  const url=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{
+    try{
+      const max=1400,scale=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+      const c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(img.naturalWidth*scale));
+      c.height=Math.max(1,Math.round(img.naturalHeight*scale));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      const data=c.toDataURL('image/jpeg',.72);
+      pushUndo();const room=R(),b=bbox(room.poly);
+      room.photo={data,x:b.x0,y:b.y0,w:b.x1-b.x0,h:b.y1-b.y0,opacity:.45,visible:true};
+      save();refresh();toast('Foto als Hintergrund gesetzt – Sichtbarkeit unten einstellbar');
+    }catch(err){toast('Foto konnte hier nicht geladen werden')}
+    URL.revokeObjectURL(url);
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);toast('Foto konnte hier nicht geladen werden')};
+  img.src=url;
+};
 /* ---------- Start ---------- */
 let resizeT;window.addEventListener('resize',()=>{clearTimeout(resizeT);
   resizeT=setTimeout(()=>schedulePlanDraw(false),80)});
@@ -1853,7 +2168,8 @@ try{
 }
 /* Test-Haken */
 window.__VP={get DB(){return DB},set DB(v){DB=v},computeAll,layoutRoom,bestLayout,
-  roomArea,roomPerimeter,newProject,newRoom,refresh,fitView,showChooser,closeChooser,
+  roomArea,roomPerimeter,roomCorners,stairsCalc,floorBuildMm,doorGapInfo,doorGapWarning,
+  profileSuggestion,newProject,newRoom,refresh,fitView,showChooser,closeChooser,
   doorSwing,doorSwingGeom,doorSwingWarning,doorSwingLabel,openingGeom,drawPlan,
   get lastCalc(){return lastCalc},
   get step(){return step},get chooserOpen(){return!!chooserState},
