@@ -1,6 +1,6 @@
 'use strict';
 /* Vinyl-Verlegeplaner: offlinefähig, Updates kommen beim nächsten Start. */
-const CACHE = 'vinyl-planer-v9';
+const CACHE = 'vinyl-planer-v10';
 const SHELL = ['./', './index.html', './manifest.json', './icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

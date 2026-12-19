@@ -134,7 +134,10 @@ body.plan-full-open #planWrap{flex:1 1 auto;min-height:0;width:100%;background:#
   white-space:pre-wrap;word-break:break-word}
 #diagBar.open{display:block}
 /* Panel */
-#panel{flex:1;min-height:0;overflow-y:auto;padding:12px 12px 18px;background:var(--bg);-webkit-overflow-scrolling:touch}
+/* Scroll-Freiraum unten: Das letzte Element lässt sich immer vollständig
+   über die Weiter-Leiste scrollen, nichts bleibt darunter verdeckt. */
+#panel{flex:1;min-height:0;overflow-y:auto;padding:12px 12px calc(88px + env(safe-area-inset-bottom));
+  scroll-padding-bottom:96px;background:var(--bg);-webkit-overflow-scrolling:touch}
 #panel h2{font-size:19px;margin:2px 0 4px}
 #panel .sub{color:var(--mut);font-size:14.5px;margin:0 0 12px;line-height:1.4}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:var(--shadow)}
@@ -219,7 +222,23 @@ details summary{min-height:52px;display:flex;align-items:center;font-weight:700;
 @media(min-width:900px){
   #main{flex-direction:row}
   #planWrap{flex:1;min-height:0}
-  #panel{flex:0 0 400px;border-left:1px solid var(--line);padding-bottom:24px}
+  /* Tablet kompakter (Tippziele bleiben ≥48px): Maße, Form-Vorlagen und
+     „Grundriss selbst zeichnen“ passen ohne Scrollen ins Panel, statt dass
+     der Zeichnen-Knopf an der Panel-Kante unter „Weiter: Boden“ liegt. */
+  header{padding:4px 8px}
+  #steps{padding:5px 8px}
+  #steps button{height:48px}
+  #panel{flex:0 0 400px;border-left:1px solid var(--line);padding:8px 12px calc(88px + env(safe-area-inset-bottom))}
+  #panel h2{margin:0 0 2px}
+  #panel .sub{margin-bottom:6px}
+  .roomChips{padding-bottom:2px;margin-bottom:6px}
+  .roomChips button{min-height:48px}
+  .card{padding:11px 14px;margin-bottom:8px}
+  .card h3{margin-bottom:6px}
+  .inp{height:50px}
+  .gridTpl{gap:6px}
+  .gridTpl .chip{min-height:48px;padding:4px 6px}
+  #drawCard .btn.big{min-height:54px}
   #nextBar{justify-content:flex-end}
   #nextBar .btn{flex:0 0 190px}
   .modal{align-items:center;justify-content:center}
